@@ -1,0 +1,2 @@
+class LocalConnector:
+    pass

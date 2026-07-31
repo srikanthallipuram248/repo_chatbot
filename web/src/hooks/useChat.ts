@@ -1,0 +1,1280 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+    useAppDispatch,
+} from "@/redux/hooks";
+
+import {
+    loadAIUsage,
+} from "@/redux/ai_mode";
+
+import {
+  ChatApiError,
+  chatApi,
+} from "../api/chatApi";
+
+import repositoryApi from "../api/repositoryApi";
+import { detectRepository } from "./repositoryDetector";
+
+import {
+  DocumentApiError,
+  documentApi,
+} from "../api/documentApi";
+
+import type {
+  ChatMessage,
+  Conversation,
+  ChatStreamStatus,
+  ChatSource,
+} from "../types/chat.types";
+
+
+import {
+  createChatAttachment,
+  getReadyDocumentIds,
+  hasUploadingAttachments,
+} from "../types/chatAttachment.types";
+
+import type {
+  ChatAttachment,
+} from "../types/chatAttachment.types";
+
+import { useSpeech } from "@/hooks/useSpeech";
+
+
+/* =========================================================
+   HELPERS
+========================================================= */
+
+const createLocalMessageId = (): string => {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
+    return crypto.randomUUID();
+  }
+
+  return [
+    "message",
+    Date.now(),
+    Math.random().toString(36).slice(2),
+  ].join("-");
+};
+
+
+const createMessage = (
+  role: ChatMessage["role"],
+  content: string,
+  status: ChatMessage["status"]
+): ChatMessage => {
+  return {
+    id: createLocalMessageId(),
+    role,
+    content,
+    status,
+    sources: [],
+    createdAt: new Date().toISOString(),
+  };
+};
+
+const createRepositoryMessage = (
+  repository: {
+    repositoryId: string;
+    repositoryName: string;
+    repositoryUrl: string;
+    sourceType:
+      | "github"
+      | "gitlab"
+      | "bitbucket"
+      | "azure";
+
+    status:
+      | "queued"
+      | "cloning"
+      | "indexing"
+      | "embedding"
+      | "completed"
+      | "failed";
+
+    progress: number;
+
+    message?: string;
+  }
+): ChatMessage => {
+  return {
+    id: createLocalMessageId(),
+
+    role: "assistant",
+
+    content: "",
+
+    status: "completed",
+
+    sources: [],
+
+    createdAt: new Date().toISOString(),
+
+    messageType: "repository",
+
+    repository,
+  };
+};
+
+
+const getErrorMessage = (
+  error: unknown
+): string => {
+  if (
+    error instanceof ChatApiError ||
+    error instanceof DocumentApiError
+  ) {
+    return error.message;
+  }
+
+  if (
+    error instanceof Error &&
+    error.message
+  ) {
+    return error.message;
+  }
+
+  return (
+    "Something went wrong while processing " +
+    "your request."
+  );
+};
+
+
+const createOptimisticSessionTitle = (
+  question: string
+): string => {
+  const stopWords = new Set([
+    "a",
+    "an",
+    "the",
+    "please",
+    "can",
+    "could",
+    "would",
+    "you",
+    "me",
+    "my",
+    "i",
+    "want",
+    "need",
+    "give",
+    "tell",
+    "show",
+    "explain",
+    "what",
+    "why",
+    "when",
+    "where",
+    "who",
+    "how",
+    "is",
+    "are",
+    "was",
+    "were",
+    "do",
+    "does",
+    "did",
+    "about",
+    "to",
+  ]);
+
+  const words = question
+    .trim()
+    .replace(/\s+/g, " ")
+    .split(" ");
+
+  const meaningfulWords = words.filter(
+    (word) =>
+      !stopWords.has(
+        word
+          .toLowerCase()
+          .replace(/[.,!?;:'"()[\]{}]/g, "")
+      )
+  );
+
+  const titleWords = (
+    meaningfulWords.length > 0
+      ? meaningfulWords
+      : words
+  ).slice(0, 6);
+
+  const title = titleWords
+    .join(" ")
+    .replace(/^[ .,!?:;-]+|[ .,!?:;-]+$/g, "")
+    .replace(/\b\w/g, (character) =>
+      character.toUpperCase()
+    );
+
+  if (!title) {
+    return "New Chat";
+  }
+
+  if (title.length > 60) {
+    return `${title.slice(0, 57).trim()}...`;
+  }
+
+  return title;
+};
+
+
+/* =========================================================
+   USE CHAT
+========================================================= */
+
+export const useChat = () => {
+  /* =======================================================
+     STATE
+  ======================================================= */
+
+  const [
+    sessions,
+    setSessions,
+  ] = useState<Conversation[]>([]);
+
+  const [
+    activeSessionId,
+    setActiveSessionId,
+  ] = useState<string | null>(null);
+
+  const [
+    messages,
+    setMessages,
+  ] = useState<ChatMessage[]>([]);
+
+  const [
+    attachments,
+    setAttachments,
+  ] = useState<ChatAttachment[]>([]);
+
+  const [
+    streamStatus,
+    setStreamStatus,
+  ] = useState<ChatStreamStatus | null>(
+    null
+  );
+
+  const [
+    isLoadingSessions,
+    setIsLoadingSessions,
+  ] = useState(false);
+
+  const [
+    isLoadingMessages,
+    setIsLoadingMessages,
+  ] = useState(false);
+
+  const [
+    isSending,
+    setIsSending,
+  ] = useState(false);
+
+  const [
+    error,
+    setError,
+  ] = useState<string | null>(null);
+
+  const [
+    webSearchEnabled,
+    setWebSearchEnabled,
+  ] = useState(false);
+
+  const dispatch = useAppDispatch();
+
+  const { speak, stop } = useSpeech();
+
+
+  /* =======================================================
+     REFS
+  ======================================================= */
+
+  const abortControllerRef =
+    useRef<AbortController | null>(null);
+
+  const activeSessionIdRef =
+    useRef<string | null>(null);
+
+  const repositoryPollingRef =
+    useRef<
+        Map<
+            string,
+            ReturnType<typeof setInterval>
+        >
+    >(new Map());
+
+  
+  /* =======================================================
+     UPDATE ASSISTANT MESSAGE
+  ======================================================= */
+
+  const updateAssistantMessage = useCallback(
+    (
+      messageId: string,
+      updater: (message: ChatMessage) => ChatMessage
+    ): void => {
+      setMessages((currentMessages) => {
+        console.log("Updating message:", messageId);
+
+        return currentMessages.map((message) => {
+          if (message.id === messageId) {
+            console.log("MATCH FOUND:", message.id);
+            return updater(message);
+          }
+
+          return message;
+        });
+      });
+    },
+    []
+  );
+
+
+  const startRepositoryPolling = useCallback(
+    (
+      repositoryId: string,
+      messageId: string
+    ) => {
+      const interval = setInterval(async () => {
+        try {
+          const status =
+            await repositoryApi.getRepositoryStatus(
+              repositoryId
+            );
+
+          updateAssistantMessage(
+            messageId,
+            (message) => ({
+              ...message,
+              repository: message.repository
+                ? {
+                    ...message.repository,
+                    status:
+                      status.status === "processing"
+                        ? "cloning"
+                        : status.status,
+                    progress: status.progress,
+                    message: status.currentStep,
+                  }
+                : undefined,
+            })
+          );
+
+          if (
+            status.status === "completed" ||
+            status.status === "failed"
+          ) {
+            clearInterval(interval);
+
+            repositoryPollingRef.current.delete(
+              repositoryId
+            );
+          }
+        } catch (error) {
+          console.error(
+            "Repository polling failed",
+            error
+          );
+
+          clearInterval(interval);
+
+          repositoryPollingRef.current.delete(
+            repositoryId
+          );
+        }
+      }, 2000);
+
+      repositoryPollingRef.current.set(
+        repositoryId,
+        interval
+      );
+    },
+    [updateAssistantMessage]
+  );
+
+  /* =======================================================
+   
+  ======================================================= */
+  useEffect(() => {
+    activeSessionIdRef.current =
+      activeSessionId;
+  }, [activeSessionId]);
+
+  
+
+
+  /* =======================================================
+     LOAD SESSIONS
+  ======================================================= */
+
+  const loadSessions = useCallback(
+    async (): Promise<void> => {
+      setIsLoadingSessions(true);
+
+      setError(null);
+
+      try {
+        const data =
+          await chatApi.getConversations();
+
+        setSessions(data);
+      } catch (requestError) {
+        setError(
+          getErrorMessage(requestError)
+        );
+      } finally {
+        setIsLoadingSessions(false);
+      }
+    },
+    []
+  );
+
+
+  /* =======================================================
+    INITIAL SESSION LOAD
+  ======================================================= */
+
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
+
+  /* =======================================================
+     NEW CHAT
+  ======================================================= */
+
+  const startNewChat = useCallback(() => {
+
+    stop();
+
+    abortControllerRef.current?.abort();
+
+    abortControllerRef.current = null;
+
+    activeSessionIdRef.current = null;
+
+    setActiveSessionId(null);
+
+    setMessages([]);
+
+    setAttachments([]);
+
+    setStreamStatus(null);
+
+
+    setIsSending(false);
+
+    setError(null);
+  }, [stop]);
+
+
+  /* =======================================================
+     SELECT SESSION
+  ======================================================= */
+
+  const selectSession = useCallback(
+    async (
+      sessionId: string
+    ): Promise<void> => {
+
+        stop();
+
+        if (
+          isSending &&
+        activeSessionIdRef.current !== sessionId
+      ) {
+        abortControllerRef.current?.abort();
+      }
+
+      activeSessionIdRef.current = sessionId;
+
+      setActiveSessionId(sessionId);
+
+      setMessages([]);
+
+      setAttachments([]);
+
+
+      setStreamStatus(null);
+
+      setError(null);
+
+      setIsLoadingMessages(true);
+
+      try {
+        const history =
+          await chatApi.getConversationMessages(
+              sessionId
+          );
+
+        const mappedMessages: ChatMessage[] =
+          history.map((message) => ({
+            id: String(message.id),
+
+            role:
+              message.role === "assistant"
+                ? "assistant"
+                : message.role === "system"
+                  ? "system"
+                  : "user",
+
+            content: message.content,
+
+            status: "completed",
+
+            sources: message.sources ?? [],
+
+            createdAt:
+              message.created_at ??
+              new Date().toISOString(),
+          }));
+
+        if (
+          activeSessionIdRef.current !==
+          sessionId
+        ) {
+          return;
+        }
+
+        setMessages(mappedMessages);
+      } catch (requestError) {
+        if (
+          activeSessionIdRef.current ===
+          sessionId
+        ) {
+          setError(
+            getErrorMessage(requestError)
+          );
+        }
+      } finally {
+        if (
+          activeSessionIdRef.current ===
+          sessionId
+        ) {
+          setIsLoadingMessages(false);
+        }
+      }
+    },
+    [
+      isSending,
+      stop,
+    ]
+  );
+
+
+  /* =======================================================
+    ENSURE SESSION
+  ======================================================= */
+
+  const ensureSession = useCallback(
+    async (): Promise<string> => {
+      if (activeSessionIdRef.current) {
+        return activeSessionIdRef.current;
+      }
+
+      const conversation =
+        await chatApi.createConversation({
+          title: "New Chat",
+        });
+
+      const sessionId = conversation.id;
+
+      activeSessionIdRef.current = sessionId;
+
+      setActiveSessionId(sessionId);
+
+      setSessions((currentSessions) => [
+        conversation,
+        ...currentSessions.filter(
+          (item) => item.id !== sessionId
+        ),
+      ]);
+
+      return sessionId;
+    },
+    []
+  );
+
+  /* =======================================================
+    HANDLE REPOSITORY ANALYSIS
+  ======================================================= */
+
+  const handleRepositoryAnalysis = useCallback(
+    async (
+      repository: ReturnType<typeof detectRepository>,
+      question: string
+    ): Promise<void> => {
+      try {
+        setError(null);
+        setIsSending(true);
+
+        await ensureSession();
+
+        const response =
+          await repositoryApi.createRepository({
+            repositoryUrl: repository.repositoryUrl!,
+            sourceType: repository.sourceType!,
+          });
+
+        const userMessage = createMessage(
+          "user",
+          question,
+          "completed"
+        );
+
+        const repositoryMessage =
+          createRepositoryMessage({
+            repositoryId: response.repositoryId,
+            repositoryName: response.name,
+            repositoryUrl: repository.repositoryUrl!,
+            sourceType: repository.sourceType!,
+            status: "queued",
+            progress: 0,
+            message: response.message,
+          });
+
+        setMessages((current) => [
+          ...current,
+          userMessage,
+          repositoryMessage,
+        ]);
+
+        startRepositoryPolling(
+          response.repositoryId,
+          repositoryMessage.id
+        );
+
+        await loadSessions();
+      } catch (error) {
+        setError(getErrorMessage(error));
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [
+      ensureSession,
+      loadSessions,
+      startRepositoryPolling,
+    ]
+  );
+
+
+  /* =======================================================
+     UPLOAD CHAT ATTACHMENT
+  ======================================================= */
+
+  const uploadAttachment = useCallback(
+    async (file: File): Promise<void> => {
+      const attachment =
+        createChatAttachment(file);
+
+      setError(null);
+
+      setAttachments((currentAttachments) => [
+        ...currentAttachments,
+        {
+          ...attachment,
+          status: "uploading",
+          error: undefined,
+        },
+      ]);
+
+      try {
+        const response =
+          await documentApi.upload(file);
+
+        const documentId = response.id;
+
+        setAttachments((currentAttachments) =>
+          currentAttachments.map((item) =>
+            item.localId === attachment.localId
+              ? {
+                  ...item,
+                  documentId,
+                  status: "ready",
+                  message: response.message,
+                  error: undefined,
+                }
+              : item
+          )
+        );
+      } catch (requestError) {
+
+          // Duplicate document
+          if (
+              requestError instanceof DocumentApiError &&
+              requestError.status === 409
+          ) {
+
+              setAttachments((currentAttachments) =>
+                  currentAttachments.filter(
+                      (item) =>
+                          item.localId !== attachment.localId
+                  )
+              );
+
+              setError(
+                  "Document already exists in the knowledge base."
+              );
+
+              return;
+          }
+
+          const message =
+              getErrorMessage(requestError);
+
+          setAttachments((currentAttachments) =>
+              currentAttachments.map((item) =>
+                  item.localId === attachment.localId
+                      ? {
+                          ...item,
+                          documentId: null,
+                          status: "error",
+                          error: message,
+                      }
+                      : item
+              )
+          );
+
+          setError(message);
+      }
+    },
+    []
+  );
+
+
+  /* =======================================================
+     REMOVE CHAT ATTACHMENT
+  ======================================================= */
+
+  const removeAttachment = useCallback(
+    (localId: string): void => {
+      setAttachments((currentAttachments) =>
+        currentAttachments.filter(
+          (attachment) =>
+            attachment.localId !== localId
+        )
+      );
+    },
+    []
+  );
+
+
+  /* =======================================================
+     CLEAR CHAT ATTACHMENTS
+  ======================================================= */
+
+  const clearAttachments = useCallback(() => {
+    setAttachments([]);
+  }, []);
+
+
+  /* =======================================================
+     SEND MESSAGE
+  ======================================================= */
+
+  const sendMessage = useCallback(
+    async (
+      rawQuestion: string,
+      options?: {
+        webSearch?: boolean;
+      }
+    ): Promise<void> => {
+      const question = rawQuestion.trim();
+
+      if (
+        !question ||
+        isSending
+      ){
+        return;
+      }
+
+      const repository =
+          detectRepository(question);
+
+      if (repository.isRepository) {
+          await handleRepositoryAnalysis(
+              repository,
+              question
+          );
+
+          return;
+      }
+
+      if (hasUploadingAttachments(attachments)) {
+        setError(
+          "Please wait until all documents finish uploading."
+        );
+
+        return;
+      }
+
+      const failedAttachments =
+        attachments.filter(
+          (attachment) =>
+            attachment.status === "error"
+        );
+
+      if (failedAttachments.length > 0) {
+        setError(
+          "Remove failed documents before sending your question."
+        );
+
+        return;
+      }
+
+      const documentIds =
+        getReadyDocumentIds(attachments);
+
+
+      setError(null);
+
+
+      setStreamStatus(null);
+
+      setIsSending(true);
+      stop();
+
+      let sessionId: string | null = null;
+
+      const userMessage = createMessage(
+        "user",
+        question,
+        "completed"
+      );
+
+      const assistantMessage: ChatMessage = {
+        ...createMessage(
+          "assistant",
+          "",
+          "processing"
+        ),
+        originalQuestion: question,
+      };
+
+      setMessages((currentMessages) => [
+        ...currentMessages,
+        userMessage,
+        assistantMessage,
+      ]);
+
+      try {
+        const wasNewChat =
+          activeSessionIdRef.current === null;
+
+        sessionId = await ensureSession();
+
+        if (wasNewChat) {
+          const optimisticTitle =
+            createOptimisticSessionTitle(question);
+
+          setSessions((currentSessions) =>
+            currentSessions.map((session) =>
+              session.id === sessionId
+                ? {
+                    ...session,
+                    title: optimisticTitle,
+                  }
+                : session
+            )
+          );
+        }
+
+        const abortController =
+          new AbortController();
+
+        abortControllerRef.current =
+          abortController;
+
+        await chatApi.streamMessage(
+          {
+              conversation_id: sessionId,
+              message: question,
+
+              document_ids:
+                  documentIds.length > 0
+                      ? documentIds
+                      : undefined,
+
+              web_search:
+                options?.webSearch ??
+                webSearchEnabled,
+          },
+          {
+            onStatus: (status: ChatStreamStatus) => {
+              setStreamStatus(status);
+
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+                  status: "processing",
+                })
+              );
+            },
+
+            onMessage: (content: string) => {
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+                  content,
+                  status: "streaming",
+                })
+              );
+            },
+
+            onDelta: (content: string) => {
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+                  content: message.content + content,
+                  status: "streaming",
+                })
+              );
+            },
+
+            onSources: (sources: ChatSource[]) => {
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+                  sources,
+                })
+              );
+            },
+            onMetadata: (metadata) => {
+              console.log("METADATA RECEIVED:", metadata);
+
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => {
+                  console.log("BEFORE UPDATE:", message);
+
+                  const updated = {
+                    ...message,
+                    documents_found: metadata.documents_found,
+                    response_type: metadata.response_type,
+                    actions: metadata.actions,
+                  };
+
+                  console.log("UPDATED MESSAGE:", updated);
+
+                  return updated;
+                }
+              );
+            },
+
+            onDone: () => {
+
+                setStreamStatus(null);
+
+                let finalAnswer = "";
+
+                updateAssistantMessage(
+                    assistantMessage.id,
+                    (message) => {
+
+                        finalAnswer = message.content;
+
+                        return {
+                            ...message,
+                            status: "completed",
+                        };
+                    }
+                );
+
+                if (finalAnswer.trim()) {
+                    void speak(finalAnswer);
+                }
+
+                void dispatch(loadAIUsage()).catch(console.error);
+            },
+
+            onError: (streamError: Error) => {
+              setStreamStatus(null);
+
+              setError(streamError.message);
+
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+                  status: "failed",
+                })
+              );
+            },
+        },
+          abortController.signal
+      );
+
+      setAttachments([]);
+
+      try {
+          await loadSessions();
+      } catch (err) {
+          console.error(
+              "Failed to refresh conversations",
+              err
+          );
+      }
+      } catch (requestError) {
+        if (
+          requestError instanceof DOMException &&
+          requestError.name === "AbortError"
+        ) {
+          return;
+        }
+
+        const message =
+          getErrorMessage(requestError);
+
+        setError(message);
+
+        updateAssistantMessage(
+          assistantMessage.id,
+          (currentMessage) => ({
+            ...currentMessage,
+            content:
+              currentMessage.content ||
+              message,
+            status: "failed",
+          })
+        );
+      } finally {
+        abortControllerRef.current = null;
+
+        setStreamStatus(null);
+
+        setIsSending(false);
+      }
+    },
+    [
+        attachments,
+        webSearchEnabled,
+        dispatch,
+        ensureSession,
+        isSending,
+        loadSessions,
+        updateAssistantMessage,
+        speak,
+        stop,
+        handleRepositoryAnalysis,
+    ]
+  );
+
+
+  /* =======================================================
+     DELETE SESSION
+  ======================================================= */
+
+  const deleteSession = useCallback(
+    async (
+      sessionId: string
+    ): Promise<void> => {
+      setError(null);
+
+      try {
+        await chatApi.deleteConversation(sessionId);
+
+        setSessions((currentSessions) =>
+          currentSessions.filter(
+            (session) =>
+              session.id !== sessionId
+          )
+        );
+
+        if (
+          activeSessionIdRef.current ===
+          sessionId
+        ) {
+          startNewChat();
+        }
+      } catch (requestError) {
+        setError(
+          getErrorMessage(requestError)
+        );
+      }
+    },
+    [startNewChat]
+  );
+
+
+  /* =======================================================
+     RENAME SESSION
+  ======================================================= */
+
+  const renameSession = useCallback(
+    async (
+      sessionId: string,
+      title: string
+    ): Promise<void> => {
+      const normalizedTitle =
+        title.trim();
+
+      if (!normalizedTitle) {
+        return;
+      }
+
+      setError(null);
+
+      try {
+        const updatedSession =
+          await chatApi.renameConversation(
+            sessionId,
+            {
+              title: normalizedTitle,
+            }
+          );
+
+        setSessions((currentSessions) =>
+          currentSessions.map((session) =>
+            session.id === sessionId
+              ? updatedSession
+              : session
+          )
+        );
+      } catch (requestError) {
+        setError(
+          getErrorMessage(requestError)
+        );
+      }
+    },
+    []
+  );
+
+
+  /* =======================================================
+     STOP STREAM
+  ======================================================= */
+
+  const stopStreaming = useCallback(() => {
+
+    stop();
+
+    abortControllerRef.current?.abort();
+
+    abortControllerRef.current = null;
+
+    setStreamStatus(null);
+
+    setIsSending(false);
+
+    setMessages((currentMessages) =>
+      currentMessages.map((message) =>
+        message.status === "processing" ||
+        message.status === "streaming"
+          ? {
+              ...message,
+              status: "failed",
+            }
+          : message
+      )
+    );
+  }, [stop]);
+
+
+  /* =======================================================
+     CLEANUP
+  ======================================================= */
+
+  useEffect(() => {
+      return () => {
+          abortControllerRef.current?.abort();
+
+          repositoryPollingRef.current.forEach(
+              (interval) => clearInterval(interval)
+          );
+
+          repositoryPollingRef.current.clear();
+      };
+  }, []);
+
+  /* =======================================================
+   DEBUG
+  ======================================================= */
+
+  useEffect(() => {
+    console.log("MESSAGES STATE:", messages);
+  }, [messages]);
+
+  
+  /* =======================================================
+     RETURN
+  ======================================================= */
+
+  return {
+    /* Session state */
+
+    sessions,
+
+    activeSessionId,
+
+    /* Message state */
+
+    messages,
+
+    /* Attachment state */
+
+    attachments,
+
+    /* Stream state */
+
+    streamStatus,
+
+    /* Loading state */
+
+    isLoadingSessions,
+
+    isLoadingMessages,
+
+    isSending,
+
+    /* Error state */
+
+    error,
+
+    /* Session actions */
+
+    loadSessions,
+
+    startNewChat,
+
+    selectSession,
+
+    deleteSession,
+
+    renameSession,
+
+    /* Attachment actions */
+
+    uploadAttachment,
+
+    removeAttachment,
+
+    clearAttachments,
+
+    /* web search */
+
+    webSearchEnabled,
+
+    setWebSearchEnabled,
+
+    /* Chat actions */
+
+    sendMessage,
+
+    stopStreaming,
+  };
+};
+
+
+export default useChat;
