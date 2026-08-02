@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import ast
+import time
 from pathlib import Path
 
+from src.core.logging import get_logger
 from src.modules.repositories.parser.base_parser import (
     BaseParser,
 )
@@ -22,12 +24,14 @@ from src.modules.repositories.parser.python.import_parser import (
     ImportParser,
 )
 
+logger = get_logger(__name__)
+
 
 class PythonParser(BaseParser):
     """
     Python source code parser.
 
-    Converts a Python file into the language-independent
+    Converts a Python source file into the language-independent
     ParsedModule representation.
     """
 
@@ -49,34 +53,87 @@ class PythonParser(BaseParser):
         file_path: Path,
     ) -> ParsedModule:
 
-        source = file_path.read_text(
-            encoding="utf-8",
-            errors="ignore",
-        )
+        started = time.perf_counter()
 
-        tree = ast.parse(
-            source,
-            filename=str(file_path),
-        )
+        try:
 
-        return ParsedModule(
+            source = file_path.read_text(
+                encoding="utf-8",
+                errors="ignore",
+            )
+
+            tree = ast.parse(
+                source,
+                filename=str(file_path),
+            )
+
+        except SyntaxError as exc:
+
+            logger.warning(
+                "Syntax error while parsing %s: %s",
+                file_path,
+                exc,
+            )
+            raise
+
+        except Exception:
+
+            logger.exception(
+                "Failed to read or parse %s",
+                file_path,
+            )
+            raise
+
+        module = ParsedModule(
             file_path=str(file_path),
             module_name=file_path.stem,
             language="Python",
+
+            docstring=ast.get_docstring(tree),
+
             source_code=source,
+
             imports=self._import_parser.parse(
                 tree,
             ),
+
             classes=self._class_parser.parse(
                 tree,
                 source,
             ),
+
             functions=self._function_parser.parse(
                 tree,
                 source,
             ),
+
             apis=self._api_parser.parse(
                 tree,
                 source,
             ),
+
+            metadata={
+                "parser": "PythonParser",
+                "filename": file_path.name,
+            },
         )
+
+        logger.info(
+            (
+                "Parsed Python module | "
+                "file=%s "
+                "imports=%d "
+                "classes=%d "
+                "functions=%d "
+                "apis=%d "
+                "time=%.2f ms"
+            ),
+            file_path.name,
+            len(module.imports),
+            len(module.classes),
+            len(module.functions),
+            len(module.apis),
+            (time.perf_counter() - started) * 1000,
+        )
+
+        return module

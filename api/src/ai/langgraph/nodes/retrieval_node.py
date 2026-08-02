@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import time
 
 from src.ai.langgraph.state import GraphState
@@ -11,13 +13,13 @@ logger = get_logger(__name__)
 
 class RetrievalNode:
     """
-    Retrieval Node
+    Enterprise Retrieval Node.
 
     Responsibilities
     ----------------
-    1. Search the enterprise knowledge base.
+    1. Retrieve relevant enterprise knowledge.
     2. Build retrieval context.
-    3. Store retrieved document sources.
+    3. Store retrieved sources.
     4. Collect retrieval metadata.
     """
 
@@ -31,25 +33,32 @@ class RetrievalNode:
         state: GraphState,
     ) -> GraphState:
 
-        question = state.get("question", "").strip()
+        question = (
+            state.get("question", "")
+            .strip()
+        )
 
         if not question:
+
             logger.warning(
                 "Retrieval skipped: empty question."
             )
+
             return state
 
         logger.info(
             "Starting document retrieval."
         )
 
-        start_time = time.perf_counter()
+        started = time.perf_counter()
 
         try:
 
             result = await self.tool.execute(
                 query=question,
-                document_ids=state.get("document_ids"),
+                document_ids=state.get(
+                    "document_ids",
+                ),
             )
 
         except Exception:
@@ -61,24 +70,19 @@ class RetrievalNode:
             raise
 
         retrieval_time = (
-            time.perf_counter() - start_time
-        )
-
-        logger.info(
-            "Document retrieval completed in %.2f ms",
-            retrieval_time * 1000,
+            time.perf_counter() - started
         )
 
         # -------------------------------------------------
-        # Update State
+        # Extract Results
         # -------------------------------------------------
 
-        state["context"] = result.get(
+        context = result.get(
             "context",
             "",
         )
 
-        state["sources"] = result.get(
+        sources = result.get(
             "sources",
             [],
         )
@@ -87,6 +91,37 @@ class RetrievalNode:
             "documents",
             [],
         )
+
+        statistics = result.get(
+            "statistics",
+            {},
+        )
+
+        # -------------------------------------------------
+        # Logging
+        # -------------------------------------------------
+
+        logger.info(
+            (
+                "Retrieval completed | "
+                "documents=%d "
+                "sources=%d "
+                "context=%d chars "
+                "time=%.2f ms"
+            ),
+            len(documents),
+            len(sources),
+            len(context),
+            retrieval_time * 1000,
+        )
+
+        # -------------------------------------------------
+        # Update Graph State
+        # -------------------------------------------------
+
+        state["context"] = context
+
+        state["sources"] = sources
 
         state["documents_found"] = bool(
             documents
@@ -101,17 +136,26 @@ class RetrievalNode:
             {},
         )
 
-        metadata["retrieval_time"] = round(
-            retrieval_time,
-            3,
-        )
-
-        metadata["retrieved_documents"] = len(
-            documents
-        )
-
-        metadata["documents_found"] = bool(
-            documents
+        metadata.update(
+            {
+                "retrieval_time": round(
+                    retrieval_time,
+                    3,
+                ),
+                "retrieved_documents": len(
+                    documents,
+                ),
+                "documents_found": bool(
+                    documents,
+                ),
+                "context_characters": len(
+                    context,
+                ),
+                "source_count": len(
+                    sources,
+                ),
+                "retrieval_statistics": statistics,
+            }
         )
 
         state["metadata"] = metadata

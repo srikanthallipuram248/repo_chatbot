@@ -90,6 +90,8 @@ class AIEngine:
     _graph = ChatGraph()
 
     _search_tool = DocumentSearchTool()
+    
+    _image_search_tool = DocumentSearchTool()
 
     _web_search_service = WebSearchService()
 
@@ -105,6 +107,8 @@ class AIEngine:
         self.graph = self._graph
 
         self.search_tool = self._search_tool
+        
+        self.image_search_tool = self._image_search_tool
 
         self.settings_service = AISettingsService()
         self.usage_repository = AIUsageRepository()
@@ -139,6 +143,7 @@ class AIEngine:
         question: str,
         history: list,
         document_ids: Optional[list[int]] = None,
+        repository_id: str | None = None,
         web_search: bool = False,
     ) -> ChatResponse:
 
@@ -171,9 +176,17 @@ class AIEngine:
         # --------------------------------------------------
         # Search Uploaded Documents
         # --------------------------------------------------
+        intent = self._detect_intent(
+            question=question,
+            repository_id=repository_id,
+            document_ids=document_ids,
+        )
+        
         search_result = await self._retrieve_context(
             question=question,
+            intent=intent,
             document_ids=document_ids,
+            repository_id=repository_id,
         )
 
         documents = search_result.get("documents", [])
@@ -183,6 +196,58 @@ class AIEngine:
         documents_found = search_result.get(
             "documents_found",
             bool(documents),
+        )
+
+        metadata = {
+            "answer_source": "general",
+            "knowledge_type": "general",
+            "documents_found": documents_found,
+            "repository_used": False,
+            "image_used": False,
+            "drive_used": False,
+            "web_used": False,
+        }
+        
+        if sources:
+
+            knowledge_types = {
+                source.get("knowledge_type", "document")
+                for source in sources
+            }
+
+            metadata["repository_used"] = (
+                "repository" in knowledge_types
+            )
+
+            metadata["image_used"] = (
+                "image" in knowledge_types
+            )
+
+            metadata["drive_used"] = (
+                "drive" in knowledge_types
+            )
+
+            metadata["web_used"] = (
+                "web" in knowledge_types
+            )
+
+            if metadata["repository_used"]:
+                metadata["answer_source"] = "repository"
+
+            elif metadata["image_used"]:
+                metadata["answer_source"] = "image"
+
+            elif metadata["drive_used"]:
+                metadata["answer_source"] = "drive"
+
+            elif metadata["web_used"]:
+                metadata["answer_source"] = "web"
+
+            elif documents_found:
+                metadata["answer_source"] = "document"
+        
+        response_type = self._determine_response_type(
+            metadata
         )
         
         # --------------------------------------------------
@@ -235,33 +300,38 @@ class AIEngine:
                     if source.get("url") not in existing_urls:
 
                         sources.append(source)
+                        metadata["web_used"] = True
 
-            # # --------------------------------------------------
-            # # Final Context Status
-            # # --------------------------------------------------
-
-            # documents_found = bool(context.strip())
-
+                        if metadata["answer_source"] == "general":
+                            metadata["answer_source"] = "web"
+        
         # ==================================================
         # Response Flow
         # ==================================================
 
         if documents_found:
 
-            # AI OFF
+            # ------------------------------------------
+            # AI Disabled
+            # ------------------------------------------
+
             if not settings.enabled:
 
                 result = self._build_chat_response(
                     answer=context,
                     sources=sources,
                     documents_found=True,
-                    response_type=ResponseType.DOCUMENT,
+                    response_type=response_type,
                     actions=["search_web"],
+                    metadata=metadata,
                 )
 
                 usage = {}
 
-            # AI ON
+            # ------------------------------------------
+            # AI Enabled
+            # ------------------------------------------
+
             else:
 
                 logger.info(
@@ -272,24 +342,14 @@ class AIEngine:
 
                 generation_started = time.perf_counter()
 
-                try:
-
-                    raw_result = await self._generate_answer(
-                        question=question,
-                        history=history,
-                        context=context,
-                        sources=sources,
-                        settings=settings,
-                        web_search=False,
-                    )
-
-                except Exception:
-
-                    logger.exception(
-                        "Failed to generate AI response."
-                    )
-
-                    raise
+                raw_result = await self._generate_answer(
+                    question=question,
+                    history=history,
+                    context=context,
+                    sources=sources,
+                    settings=settings,
+                    web_search=False,
+                )
 
                 logger.info(
                     "AI generation completed in %.2f ms",
@@ -302,13 +362,16 @@ class AIEngine:
                     answer=raw_result["answer"],
                     sources=raw_result["sources"],
                     documents_found=True,
-                    response_type=ResponseType.DOCUMENT,
+                    response_type=response_type,
                     actions=["search_web"],
+                    metadata=metadata,
                 )
 
-        else:
+        # --------------------------------------------------
+        # No Enterprise Knowledge Found
+        # --------------------------------------------------
 
-            # Nothing found in uploaded documents
+        else:
 
             if web_search:
 
@@ -323,70 +386,62 @@ class AIEngine:
 
                 usage = raw_result.get("usage", {})
 
+                metadata["web_used"] = True
+
+                response_type = self._determine_response_type(
+                    metadata
+                )
+
                 result = self._build_chat_response(
                     answer=raw_result["answer"],
                     sources=raw_result["sources"],
                     documents_found=False,
-                    response_type=ResponseType.WEB,
-                    actions=[],
+                    response_type=response_type,
+                    actions=["search_web"],
+                    metadata=metadata,
+                )
+
+            elif settings.enabled:
+
+                raw_result = await self._generate_answer(
+                    question=question,
+                    history=history,
+                    context="",
+                    sources=[],
+                    settings=settings,
+                    web_search=False,
+                )
+
+                usage = raw_result.get("usage", {})
+
+                result = self._build_chat_response(
+                    answer=raw_result["answer"],
+                    sources=raw_result["sources"],
+                    documents_found=False,
+                    response_type=ResponseType.GENERAL,
+                    actions=["search_web"],
+                    metadata=metadata,
                 )
 
             else:
 
-                # --------------------------------------------------
-                # No uploaded documents found
-                # --------------------------------------------------
+                usage = {}
 
-                if settings.enabled:
-
-                    logger.info(
-                        "No uploaded documents found. Falling back to external AI."
-                    )
-
-                    raw_result = await self._generate_answer(
-                        question=question,
-                        history=history,
-                        context="",
-                        sources=[],
-                        settings=settings,
-                        web_search=False,
-                    )
-
-                    usage = raw_result.get("usage", {})
-
-                    result = self._build_chat_response(
-                        answer=raw_result["answer"],
-                        sources=[],
-                        documents_found=False,
-                        response_type=ResponseType.GENERAL,
-                        actions=[],
-                    )
-
-                else:
-
-                    usage = {}
-
-                    result = self._build_chat_response(
-                        answer="There is no information available in the uploaded documents.",
-                        sources=[],
-                        documents_found=False,
-                        response_type=ResponseType.ERROR,
-                        actions=["search_web"],
-                    )
-
-        elapsed_ms = int(
-            (time.perf_counter() - started) * 1000
-        )
-
-        logger.info(
-            "AI request completed in %d ms",
-            elapsed_ms,
-        )
+                result = self._build_chat_response(
+                    answer="No relevant knowledge was found.",
+                    sources=[],
+                    documents_found=False,
+                    response_type=ResponseType.GENERAL,
+                    actions=["search_web"],
+                    metadata=metadata,
+                )
 
         # --------------------------------------------------
         # Save Usage
         # --------------------------------------------------
-
+        elapsed_ms = int(
+            (time.perf_counter() - started) * 1000
+        )
         self._save_usage(
             user_id=user_id,
             conversation_id=conversation_id,
@@ -408,6 +463,7 @@ class AIEngine:
         question: str,
         history: list,
         document_ids: list[int] | None = None,
+        repository_id: str | None = None,
         web_search: bool = False,
     ):
 
@@ -420,6 +476,7 @@ class AIEngine:
             question=question,
             history=history,
             document_ids=document_ids,
+            repository_id=repository_id,
             web_search=web_search,
         )
 
@@ -444,9 +501,11 @@ class AIEngine:
         yield {
             "type": "metadata",
             "content": {
+                **result.metadata,
                 "documents_found": result.documents_found,
                 "response_type": result.response_type.value,
                 "actions": result.actions,
+                "sources_count": len(result.sources),
             },
         }
 
@@ -475,6 +534,21 @@ class AIEngine:
         return await self.search_tool.execute(
             query=question,
             document_ids=document_ids,
+            knowledge_type="document",
+        )
+
+    
+    async def _search_images(
+        self,
+        *,
+        question: str,
+        document_ids: Optional[list[int]] = None,
+    ) -> dict:
+
+        return await self.image_search_tool.execute(
+            query=question,
+            document_ids=document_ids,
+            knowledge_type="image",
         )
 
     # ==================================================
@@ -519,6 +593,7 @@ class AIEngine:
             sources.append(
                 {
                     "type": "web",
+                    "knowledge_type": "web",
                     "title": result.title,
                     "url": result.url,
                 }
@@ -623,9 +698,13 @@ class AIEngine:
         documents_found: bool,
         response_type: ResponseType,
         actions: list[str],
+        metadata: dict | None = None,
     ) -> ChatResponse:
+        """
+        Build a standardized chat response.
+        """
 
-        return ChatResponse(
+        response = ChatResponse(
             answer=answer,
             content=ResponseContent(
                 title="AI Response",
@@ -637,6 +716,14 @@ class AIEngine:
             actions=actions,
         )
 
+        # Only set metadata if ChatResponse supports it.
+        if (
+            metadata is not None
+            and hasattr(response, "metadata")
+        ):
+            response.metadata = metadata
+
+        return response
 
 
     # ===========================
@@ -678,64 +765,241 @@ class AIEngine:
                 repository,
             )
 
+            metadata = {
+                "answer_source": "repository",
+                "knowledge_type": "repository",
+                "documents_found": True,
+                "repository_used": True,
+                "image_used": False,
+                "drive_used": False,
+                "web_used": False,
+
+                "repository": {
+                    "id": str(repository.id),
+                    "name": repository.name,
+                    "url": repository.source_url,
+                    "status": (
+                        repository.status.value
+                        if hasattr(repository.status, "value")
+                        else str(repository.status)
+                    ),
+                    "source_type": (
+                        repository.source_type.value
+                        if hasattr(repository.source_type, "value")
+                        else str(repository.source_type)
+                    ),
+                },
+            }
+
             return self._build_chat_response(
                 answer=(
-                    "Repository indexed successfully. "
-                    "You can now ask questions about it."
+                    "Repository indexed successfully.\n\n"
+                    "You can now ask questions about this repository directly."
                 ),
                 sources=[],
                 documents_found=True,
-                response_type=ResponseType.DOCUMENT,
-                actions=[],
+                response_type=ResponseType.REPOSITORY,
+                actions=["view_dashboard"],
+                metadata=metadata,
             )
 
     async def _retrieve_context(
         self,
         *,
         question: str,
-        document_ids: Optional[list[int]] = None,
-    ) -> dict:
-        """
-        Search uploaded documents and log retrieval statistics.
-        """
-
+        intent: str,
+        repository_id: str | None,
+        document_ids: list[int] | None,
+    ):
         search_started = time.perf_counter()
 
-        search_result = await self._search_documents(
-            question=question,
-            document_ids=document_ids,
-        )
+        document_result = {
+            "context": "",
+            "sources": [],
+            "documents": [],
+        }
 
-        search_time_ms = (
-            time.perf_counter() - search_started
-        ) * 1000
+        image_result = {
+            "context": "",
+            "sources": [],
+            "documents": [],
+        }
 
-        documents = search_result.get("documents", [])
-        context = search_result.get("context", "")
-        sources = search_result.get("sources", [])
-
-        documents_found = search_result.get(
-            "documents_found",
-            bool(documents),
-        )
+        repository_result = {
+            "context": "",
+            "sources": [],
+            "documents": [],
+        }
 
         logger.info(
-            (
-                "Document search completed | "
-                "documents=%d "
-                "context_length=%d "
-                "sources=%d "
-                "documents_found=%s "
-                "time=%.2f ms"
-            ),
-            len(documents),
-            len(context),
-            len(sources),
-            documents_found,
+            "Knowledge retrieval started | intent=%s",
+            intent,
+        )
+
+        # --------------------------------------------------
+        # Repository Search
+        # --------------------------------------------------
+
+        if intent == "repository" and repository_id:
+
+            logger.info("Searching repository...")
+
+            repository_result = await self.search_tool.execute(
+                query=question,
+                repository_id=repository_id,
+                knowledge_type="repository",
+            )
+
+        # --------------------------------------------------
+        # Image Search
+        # --------------------------------------------------
+
+        elif intent == "image":
+
+            logger.info("Searching images...")
+
+            image_result = await self._search_images(
+                question=question,
+                document_ids=document_ids,
+            )
+
+        # --------------------------------------------------
+        # Document Search
+        # --------------------------------------------------
+
+        elif intent == "document":
+
+            logger.info("Searching documents...")
+
+            document_result = await self._search_documents(
+                question=question,
+                document_ids=document_ids,
+            )
+
+        # --------------------------------------------------
+        # General Question
+        # --------------------------------------------------
+
+        else:
+
+            logger.info(
+                "General question detected. Trying document search."
+            )
+
+            document_result = await self._search_documents(
+                question=question,
+                document_ids=document_ids,
+            )
+            
+            print("\n========== DOCUMENT SEARCH ==========")
+            print("Documents Found:", len(document_result.get("documents", [])))
+            print("====================================\n")
+        
+        contexts = []
+
+        if repository_result.get("context"):
+            contexts.append(
+                "===== REPOSITORY =====\n"
+                + repository_result["context"]
+            )
+
+        if document_result.get("context"):
+            contexts.append(
+                "===== DOCUMENT =====\n"
+                + document_result["context"]
+            )
+
+        if image_result.get("context"):
+            contexts.append(
+                "===== IMAGE =====\n"
+                + image_result["context"]
+            )
+
+        merged_context = "\n\n".join(contexts)
+        
+        # --------------------------------------------------
+        # Merge Sources
+        # --------------------------------------------------
+
+        merged_sources = []
+
+        seen_sources = set()
+
+        for source in (
+            repository_result.get("sources", [])
+            + document_result.get("sources", [])
+            + image_result.get("sources", [])
+        ):
+
+            key = (
+                source.get("knowledge_type"),
+                source.get("chunk_id"),
+                source.get("document_id"),
+                source.get("repository_id"),
+                source.get("url"),
+            )
+
+            if key in seen_sources:
+                continue
+
+            seen_sources.add(key)
+            merged_sources.append(source)
+
+        # --------------------------------------------------
+        # Merge Documents
+        # --------------------------------------------------
+
+        merged_documents = []
+
+        seen_documents = set()
+
+        for item in (
+            repository_result.get("documents", [])
+            + document_result.get("documents", [])
+            + image_result.get("documents", [])
+        ):
+
+            key = (
+                item.get("knowledge_type"),
+                item.get("chunk_id"),
+            )
+
+            if key in seen_documents:
+                continue
+
+            seen_documents.add(key)
+            merged_documents.append(item)
+
+        # --------------------------------------------------
+        # Logging
+        # --------------------------------------------------
+
+        search_time_ms = (
+            time.perf_counter()
+            - search_started
+        ) * 1000
+
+        logger.info(
+            "Knowledge retrieval completed | "
+            "repository=%d document=%d image=%d total=%d "
+            "time=%.2f ms",
+            len(repository_result.get("documents", [])),
+            len(document_result.get("documents", [])),
+            len(image_result.get("documents", [])),
+            len(merged_documents),
             search_time_ms,
         )
 
-        return search_result
+        # --------------------------------------------------
+        # Return
+        # --------------------------------------------------
+
+        return {
+            "documents": merged_documents,
+            "context": merged_context,
+            "sources": merged_sources,
+            "documents_found": bool(merged_documents),
+        }
 
 
     def _save_usage(
@@ -780,5 +1044,99 @@ class AIEngine:
             logger.exception(
                 "Failed to save AI usage."
             )
+    
+    
+    
+    def _detect_intent(
+        self,
+        *,
+        question: str,
+        repository_id: str | None,
+        document_ids: list[int] | None,
+    ) -> str:
+
+        question = question.lower()
+
+        image_keywords = [
+            "image",
+            "picture",
+            "photo",
+            "diagram",
+            "figure",
+            "logo",
+            "screenshot",
+        ]
+
+        repository_keywords = [
+            "repository",
+            "repo",
+            "github",
+            "gitlab",
+            "project",
+            "architecture",
+            "structure",
+            "folder",
+            "directory",
+            "package",
+            "module",
+            "service",
+            "controller",
+            "router",
+            "endpoint",
+            "model",
+            "schema",
+            "entity",
+            "database",
+            "migration",
+            "class",
+            "function",
+            "method",
+            "api",
+            "source code",
+            "implementation",
+            "code",
+        ]
+
+        if (
+            repository_id
+            and any(
+                word in question
+                for word in repository_keywords
+            )
+        ):
+            return "repository"
+
+        if any(word in question for word in repository_keywords):
+            return "repository"
+
+        if any(word in question for word in image_keywords):
+            return "image"
+
+        if document_ids:
+            return "document"
+
+        return "general"
+    
+    def _determine_response_type(
+        self,
+        metadata: dict,
+    ) -> ResponseType:
+
+        if metadata.get("repository_used"):
+            return ResponseType.REPOSITORY
+
+        if metadata.get("image_used"):
+            return ResponseType.IMAGE
+
+        if metadata.get("drive_used"):
+            return ResponseType.DRIVE
+
+        if metadata.get("web_used"):
+            return ResponseType.WEB
+
+        if metadata.get("documents_found"):
+            return ResponseType.DOCUMENT
+
+        return ResponseType.GENERAL
 
     

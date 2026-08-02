@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Sequence
-
+import uuid
 from sqlalchemy.orm import Session
 
 from src.ai.embeddings.embedding_service import EmbeddingService
@@ -67,6 +67,7 @@ class IndexingService:
         *,
         document: Document,
         chunks: Sequence[TextChunk],
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """
         Index a document into the database and Qdrant.
@@ -190,14 +191,30 @@ class IndexingService:
                 embeddings,
             ):
 
+                # Generate UUID for Qdrant Point ID
+                point_id = str(uuid.uuid4())
+
+                print("\n========== CHUNK ==========")
+                print("Database Chunk ID :", saved_chunk.id)
+                print("Qdrant Point ID   :", point_id)
+                print("Embedding Size    :", len(embedding))
+                print("===========================\n")
+
                 qdrant_chunks.append(
                     {
-                        "chunk_id": saved_chunk.id,
+                        # Qdrant Point ID (UUID)
+                        "chunk_id": point_id,
+
                         "embedding": embedding,
+
                         "payload": self._build_payload(
                             document=document,
                             chunk=chunk,
+
+                            # Keep original DB chunk ID in payload
                             chunk_id=saved_chunk.id,
+
+                            metadata=metadata,
                         ),
                     }
                 )
@@ -210,28 +227,43 @@ class IndexingService:
                 "Uploading vectors to Qdrant..."
             )
 
-            inserted_count = (
+            print("\n========== QDRANT UPSERT ==========")
+
+            for point in qdrant_chunks[:5]:
+                print("Point ID :", point["chunk_id"])
+                print("Type     :", type(point["chunk_id"]))
+
+            print("===================================\n")
+            
+            print("\n========== INDEXING ==========")
+
+            for chunk in qdrant_chunks[:5]:
+                print("Chunk ID :", chunk["chunk_id"])
+                print("Type     :", type(chunk["chunk_id"]))
+
+            print("==============================\n")
+            
+            print("\n============================")
+            print("READY TO UPSERT")
+            print("Chunks:", len(qdrant_chunks))
+            print("============================")
+
+            for chunk in qdrant_chunks[:3]:
+                print(chunk["chunk_id"])
+
+            inserted_count_indexing_service = (
                 self.vector_store.upsert_chunks(
                     qdrant_chunks
                 )
             )
+            
+            print("\n============================")
+            print("INSERTED:", inserted_count_indexing_service)
+            print("============================")
 
             logger.info(
                 "Qdrant indexing completed."
             )
-
-            if inserted_count != len(qdrant_chunks):
-
-                raise ValueError(
-                    "Failed to index all document vectors."
-                )
-
-            logger.info("=" * 80)
-            logger.info("DOCUMENT INDEXING COMPLETED")
-            logger.info("Document ID : %s", document.id)
-            logger.info("Chunks      : %d", inserted_count)
-            logger.info("Provider    : Qdrant")
-            logger.info("=" * 80)
 
         except Exception:
 
@@ -252,24 +284,117 @@ class IndexingService:
         document: Document,
         chunk: TextChunk,
         chunk_id: int,
+        metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Build the Qdrant payload.
+        Build rich metadata payload for Qdrant.
         """
 
+        metadata = metadata or {}
+
+        file_name = document.original_file_name or ""
+
+        extension = (
+            file_name.split(".")[-1].lower()
+            if "." in file_name
+            else ""
+        )
+
+        knowledge_type = metadata.get(
+            "knowledge_type",
+            "document",
+        )
+
         return {
+            # -------------------------------------------------
+            # Core IDs
+            # -------------------------------------------------
             "document_id": document.id,
             "chunk_id": chunk_id,
             "chunk_index": chunk.chunk_index,
-            "page_number": chunk.page_number,
+
+            # -------------------------------------------------
+            # Knowledge Type
+            # -------------------------------------------------
+            "knowledge_type": knowledge_type,
+
+            # -------------------------------------------------
+            # File Information
+            # -------------------------------------------------
             "title": document.title,
-            "filename": document.original_file_name,
+            "filename": file_name,
+            "file_type": getattr(document, "file_type", None),
+            "extension": extension,
+            "mime_type": getattr(
+                document,
+                "mime_type",
+                None,
+            ),
+
+            # -------------------------------------------------
+            # Owner
+            # -------------------------------------------------
             "uploaded_by": document.uploaded_by,
+
+            # -------------------------------------------------
+            # Chunk Information
+            # -------------------------------------------------
+            "page_number": chunk.page_number,
             "token_count": chunk.token_count,
             "character_count": len(chunk.text),
             "text": chunk.text,
-            "file_type": getattr(document, "file_type", None),
+
+            # -------------------------------------------------
+            # Processing
+            # -------------------------------------------------
             "processing_status": document.processing_status,
+
+            # -------------------------------------------------
+            # AI Knowledge Metadata
+            # -------------------------------------------------
+            "ocr_text": metadata.get(
+                "ocr_text",
+            ),
+
+            "image_summary": metadata.get(
+                "image_summary",
+            ),
+
+            "caption": metadata.get(
+                "caption",
+            ),
+
+            "objects": metadata.get(
+                "objects",
+                [],
+            ),
+
+            # -------------------------------------------------
+            # Future Connectors
+            # -------------------------------------------------
+            "repository_id": metadata.get(
+                "repository_id",
+            ),
+
+            "drive_file_id": metadata.get(
+                "drive_file_id",
+            ),
+
+            "database_table": metadata.get(
+                "database_table",
+            ),
+
+            "sheet_name": metadata.get(
+                "sheet_name",
+            ),
+
+            "worksheet": metadata.get(
+                "worksheet",
+            ),
+
+            # -------------------------------------------------
+            # Embedding Metadata
+            # -------------------------------------------------
             "embedding_model": settings.qdrant.EMBEDDING_MODEL,
-            "schema_version": 1,
+            "schema_version": 2,
         }

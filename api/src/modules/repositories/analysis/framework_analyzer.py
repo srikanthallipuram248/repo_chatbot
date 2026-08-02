@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+from src.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 @dataclass(slots=True)
@@ -16,40 +21,126 @@ class FrameworkAnalysis:
 
 class FrameworkAnalyzer:
     """
-    Detect frameworks and technologies used in a repository.
+    Detect frameworks, libraries, databases, AI stacks,
+    ORMs and infrastructure technologies used in a repository.
     """
 
     FRAMEWORK_KEYWORDS = {
-        "Angular": ("@angular",),
-        "Celery": ("celery",),
-        "Django": ("django",),
-        "Docker": ("docker",),
+
+        # -------------------------------------------------
+        # Python
+        # -------------------------------------------------
         "FastAPI": ("fastapi",),
         "Flask": ("flask",),
-        "Groq": ("groq",),
-        "Kubernetes": ("kubernetes",),
+        "Django": ("django",),
+        "Celery": ("celery",),
+
+        # -------------------------------------------------
+        # AI
+        # -------------------------------------------------
         "LangChain": ("langchain",),
         "LangGraph": ("langgraph",),
-        "Milvus": ("milvus",),
-        "MongoDB": ("mongodb", "pymongo"),
-        "MySQL": ("mysql",),
-        "Next.js": ("next",),
+        "LlamaIndex": ("llama_index", "llamaindex"),
+        "Haystack": ("haystack",),
         "OpenAI": ("openai",),
-        "Pinecone": ("pinecone",),
-        "PostgreSQL": ("postgres", "psycopg"),
-        "Pydantic": ("pydantic",),
-        "Qdrant": ("qdrant",),
+        "Groq": ("groq",),
+
+        # -------------------------------------------------
+        # JavaScript / TypeScript
+        # -------------------------------------------------
         "React": ("react",),
-        "Redis": ("redis",),
-        "SQLAlchemy": ("sqlalchemy",),
+        "Next.js": ("next",),
+        "Angular": ("@angular",),
         "Vue": ("vue",),
+        "Express": ("express",),
+        "NestJS": ("@nestjs",),
+
+        # -------------------------------------------------
+        # Java
+        # -------------------------------------------------
+        "Spring": ("springframework",),
+        "Spring Boot": ("spring-boot",),
+
+        # -------------------------------------------------
+        # .NET
+        # -------------------------------------------------
+        "ASP.NET": ("microsoft.aspnetcore",),
+
+        # -------------------------------------------------
+        # PHP
+        # -------------------------------------------------
+        "Laravel": ("laravel",),
+
+        # -------------------------------------------------
+        # Go
+        # -------------------------------------------------
+        "Gin": ("github.com/gin-gonic/gin",),
+        "Fiber": ("github.com/gofiber/fiber",),
+        "Echo": ("github.com/labstack/echo",),
+
+        # -------------------------------------------------
+        # Rust
+        # -------------------------------------------------
+        "Actix": ("actix-web",),
+        "Rocket": ("rocket",),
+
+        # -------------------------------------------------
+        # Ruby
+        # -------------------------------------------------
+        "Ruby on Rails": ("rubyonrails",),
+
+        # -------------------------------------------------
+        # Databases
+        # -------------------------------------------------
+        "PostgreSQL": ("postgres", "psycopg"),
+        "MongoDB": ("mongodb", "pymongo"),
+        "Redis": ("redis",),
+        "MySQL": ("mysql",),
+
+        # -------------------------------------------------
+        # ORM
+        # -------------------------------------------------
+        "SQLAlchemy": ("sqlalchemy",),
+        "Prisma": ("prisma",),
+        "TypeORM": ("typeorm",),
+
+        # -------------------------------------------------
+        # Vector DB
+        # -------------------------------------------------
+        "Qdrant": ("qdrant",),
+        "Milvus": ("milvus",),
+        "Pinecone": ("pinecone",),
+
+        # -------------------------------------------------
+        # Containers
+        # -------------------------------------------------
+        "Docker": ("docker",),
+        "Kubernetes": ("kubernetes",),
     }
 
     CONFIG_FILES = {
         "requirements.txt",
         "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "pipfile",
+
         "package.json",
-        "Dockerfile",
+        "package-lock.json",
+        "yarn.lock",
+        "pnpm-lock.yaml",
+
+        "pom.xml",
+        "build.gradle",
+        "build.gradle.kts",
+
+        "composer.json",
+
+        "go.mod",
+
+        "cargo.toml",
+
+        "dockerfile",
         "docker-compose.yml",
         "docker-compose.yaml",
     }
@@ -60,11 +151,30 @@ class FrameworkAnalyzer:
         ".jsx",
         ".ts",
         ".tsx",
+        ".java",
+        ".kt",
+        ".go",
+        ".cs",
+        ".php",
+        ".rs",
+        ".rb",
         ".json",
-        ".toml",
-        ".txt",
         ".yaml",
         ".yml",
+        ".toml",
+        ".xml",
+        ".txt",
+    }
+
+    FILE_BASED_FRAMEWORKS = {
+        "pom.xml": "Maven",
+        "build.gradle": "Gradle",
+        "build.gradle.kts": "Gradle",
+        "go.mod": "Go Modules",
+        "cargo.toml": "Cargo",
+        "composer.json": "Composer",
+        "package.json": "Node.js",
+        "dockerfile": "Docker",
     }
 
     def analyze(
@@ -72,13 +182,30 @@ class FrameworkAnalyzer:
         repository_path: str,
     ) -> FrameworkAnalysis:
 
+        started = time.perf_counter()
+
         root = Path(repository_path)
+
+        logger.info(
+            "Analyzing repository frameworks: %s",
+            repository_path,
+        )
 
         detected: set[str] = set()
 
+        scanned_files = 0
+
         for file_path in self._candidate_files(root):
 
+            scanned_files += 1
+
+            self._detect_from_filename(
+                file_path,
+                detected,
+            )
+
             try:
+
                 content = file_path.read_text(
                     encoding="utf-8",
                     errors="ignore",
@@ -87,18 +214,27 @@ class FrameworkAnalyzer:
             except OSError:
                 continue
 
-            for framework, keywords in self.FRAMEWORK_KEYWORDS.items():
-
-                if framework in detected:
-                    continue
-
-                if any(
-                    keyword in content
-                    for keyword in keywords
-                ):
-                    detected.add(framework)
+            self._detect_from_content(
+                content,
+                detected,
+            )
 
         frameworks = sorted(detected)
+
+        logger.info(
+            (
+                "Framework analysis completed | "
+                "files=%d frameworks=%d time=%.2f ms"
+            ),
+            scanned_files,
+            len(frameworks),
+            (time.perf_counter() - started) * 1000,
+        )
+
+        logger.debug(
+            "Detected frameworks: %s",
+            ", ".join(frameworks),
+        )
 
         return FrameworkAnalysis(
             total_frameworks=len(frameworks),
@@ -118,9 +254,39 @@ class FrameworkAnalyzer:
                 continue
 
             if (
-                file_path.name in self.CONFIG_FILES
+                file_path.name.lower() in self.CONFIG_FILES
                 or file_path.suffix.lower() in self.SUPPORTED_SUFFIXES
             ):
                 files.append(file_path)
 
         return files
+
+    def _detect_from_filename(
+        self,
+        file_path: Path,
+        detected: set[str],
+    ) -> None:
+
+        framework = self.FILE_BASED_FRAMEWORKS.get(
+            file_path.name.lower(),
+        )
+
+        if framework:
+            detected.add(framework)
+
+    def _detect_from_content(
+        self,
+        content: str,
+        detected: set[str],
+    ) -> None:
+
+        for framework, keywords in self.FRAMEWORK_KEYWORDS.items():
+
+            if framework in detected:
+                continue
+
+            if any(
+                keyword.lower() in content
+                for keyword in keywords
+            ):
+                detected.add(framework)

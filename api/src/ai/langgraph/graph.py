@@ -69,6 +69,7 @@ class ChatGraph:
         ai_enabled: bool = True,
         context: str = "",
         sources: list | None = None,
+        metadata: dict | None = None,
         web_search: bool = False,
     ):
 
@@ -112,7 +113,7 @@ class ChatGraph:
             "usage": {},
 
             # Metadata
-            "metadata": {},
+            "metadata": metadata or {},
             "confidence": 0.0,
             "execution_time": 0.0,
         }
@@ -136,6 +137,7 @@ class ChatGraph:
         context: str = "",
         sources: list | None = None,
         web_search: bool = False,
+        metadata: dict | None = None,
     ):
 
         result = await self.run(
@@ -148,6 +150,7 @@ class ChatGraph:
             ai_enabled=ai_enabled,
             context=context,
             sources=sources,
+            metadata=metadata,
             web_search=web_search,
         )
 
@@ -163,4 +166,17 @@ class ChatGraph:
         yield {
             "type": "sources",
             "content": result["sources"],
+        }
+
+        yield {
+            "type": "metadata",
+            "content": result.get(
+                "metadata",
+                {},
+            ),
+        }
+
+        yield {
+            "type": "done",
+            "content": None,
         }

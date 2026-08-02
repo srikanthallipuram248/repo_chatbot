@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import logging
 
 from sqlalchemy.orm import Session
@@ -28,6 +30,31 @@ logger = logging.getLogger(__name__)
 
 
 class RepositoryProcessingService:
+    """
+    Complete repository processing pipeline.
+
+    Pipeline:
+
+        Clone Repository
+              │
+              ▼
+        Scan / Parse
+              │
+              ▼
+        Analyze
+              │
+              ▼
+        Build Chunks
+              │
+              ▼
+        Generate Embeddings
+              │
+              ▼
+        Store in Qdrant
+              │
+              ▼
+        COMPLETED
+    """
 
     def __init__(
         self,
@@ -62,8 +89,8 @@ class RepositoryProcessingService:
                 repository.source_type,
             )
 
-            self._update_status(
-                repository,
+            self.repository_repository.update_status(
+                repository.id,
                 RepositoryStatus.CLONING,
             )
 
@@ -72,16 +99,18 @@ class RepositoryProcessingService:
                 repository.id,
             )
 
-            repository.local_path = local_path
-            self.repository_repository.update(repository)
+            self.repository_repository.update_local_path(
+                repository.id,
+                local_path,
+            )
 
             logger.info(
                 "Repository cloned successfully: %s",
                 local_path,
             )
 
-            self._update_status(
-                repository,
+            self.repository_repository.update_status(
+                repository.id,
                 RepositoryStatus.SCANNING,
             )
 
@@ -93,36 +122,41 @@ class RepositoryProcessingService:
             parsed_modules = analysis_result["parsed_modules"]
 
             logger.info(
-                "Repository scanning completed. Total modules: %s",
+                "Repository analysis completed. Parsed modules=%d",
                 len(parsed_modules),
             )
 
-            self._update_status(
-                repository,
+            self.repository_repository.update_status(
+                repository.id,
                 RepositoryStatus.INDEXING,
             )
 
             total_chunks = 0
 
-            for parsed in parsed_modules:
+            for parsed_module in parsed_modules:
 
                 chunks = self.chunk_builder.build(
-                    repository.id,
-                    parsed.file_path,
-                    parsed,
+                    repository_id=repository.id,
+                    file_path=parsed_module.file_path,
+                    parsed_module=parsed_module,
                 )
-                
+
+                if not chunks:
+                    continue
+
                 total_chunks += len(chunks)
 
-                self.index_service.index_chunks(chunks)
+                self.index_service.index_chunks(
+                    chunks,
+                )
 
             logger.info(
-                "Indexed %s chunks.",
+                "Indexed %d chunks.",
                 total_chunks,
             )
 
-            self._update_status(
-                repository,
+            self.repository_repository.update_status(
+                repository.id,
                 RepositoryStatus.COMPLETED,
             )
 
@@ -138,11 +172,10 @@ class RepositoryProcessingService:
                 repository.id,
             )
 
-            self.repository_repository.db.rollback()
-
             try:
-                self._update_status(
-                    repository,
+
+                self.repository_repository.update_status(
+                    repository.id,
                     RepositoryStatus.FAILED,
                 )
 
@@ -154,13 +187,3 @@ class RepositoryProcessingService:
                 )
 
             raise
-
-    def _update_status(
-        self,
-        repository: RepositoryModel,
-        status: RepositoryStatus,
-    ) -> None:
-
-        repository.status = status.value
-
-        self.repository_repository.update(repository)

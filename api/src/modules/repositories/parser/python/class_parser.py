@@ -8,12 +8,23 @@ from src.modules.repositories.parser.models.parsed_class import (
 from src.modules.repositories.parser.models.parsed_function import (
     ParsedFunction,
 )
+from src.modules.repositories.parser.python.function_parser import (
+    FunctionParser,
+)
 
 
 class ClassParser:
     """
     Parses Python class definitions into ParsedClass models.
     """
+
+    def __init__(
+        self,
+        function_parser: FunctionParser | None = None,
+    ) -> None:
+        self._function_parser = (
+            function_parser or FunctionParser()
+        )
 
     def parse(
         self,
@@ -34,13 +45,26 @@ class ClassParser:
                     line=node.lineno,
                     base_classes=self._get_base_classes(node),
                     decorators=self._get_decorators(node),
-                    methods=self._get_methods(node),
+                    methods=self._get_methods(
+                        node,
+                        source,
+                    ),
                     attributes=self._get_attributes(node),
                     docstring=ast.get_docstring(node),
                     source_code=ast.get_source_segment(
                         source,
                         node,
                     ),
+                    metadata={
+                        "is_dataclass": str(
+                            "dataclass"
+                            in self._get_decorators(node)
+                        ),
+                        "is_abstract": str(
+                            "ABC"
+                            in self._get_base_classes(node)
+                        ),
+                    },
                 )
             )
 
@@ -96,33 +120,32 @@ class ClassParser:
 
         return decorators
 
-    @staticmethod
     def _get_methods(
+        self,
         node: ast.ClassDef,
+        source: str,
     ) -> list[ParsedFunction]:
 
         methods: list[ParsedFunction] = []
 
         for child in node.body:
 
-            if isinstance(
+            if not isinstance(
                 child,
                 (
                     ast.FunctionDef,
                     ast.AsyncFunctionDef,
                 ),
             ):
-                methods.append(
-                    ParsedFunction(
-                        name=child.name,
-                        line=child.lineno,
-                        is_async=isinstance(
-                            child,
-                            ast.AsyncFunctionDef,
-                        ),
-                        is_method=True,
-                    )
+                continue
+
+            methods.append(
+                self._function_parser.parse_node(
+                    child,
+                    source,
+                    is_method=True,
                 )
+            )
 
         return methods
 

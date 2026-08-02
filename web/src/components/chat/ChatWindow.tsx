@@ -33,6 +33,11 @@ import type {
 } from "../../types/chatAttachment.types";
 
 import ChatResponse from "./ChatResponse";
+import type {
+    RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
+
+import RepositoryDashboardDialog from "./RepositoryDashboardDialog";
 
 
 /* =========================================================
@@ -51,6 +56,15 @@ interface ChatWindowProps {
   isSending: boolean;
 
   error: string | null;
+
+  selectedRepositoryDashboard:
+    RepositoryDashboardResponse | null;
+
+  onOpenRepositoryDashboard: (
+      dashboard: RepositoryDashboardResponse
+  ) => void;
+
+  onCloseRepositoryDashboard: () => void;
 
   webSearchEnabled: boolean;
 
@@ -93,6 +107,13 @@ export default function ChatWindow({
   onSend,
   onUploadAttachment,
   onRemoveAttachment,
+
+  selectedRepositoryDashboard,
+
+  onOpenRepositoryDashboard,
+
+  onCloseRepositoryDashboard,
+
   onStop,
 }: ChatWindowProps) {
   const bottomRef =
@@ -137,10 +158,16 @@ export default function ChatWindow({
           <div className="mx-auto max-w-4xl space-y-12">
 
             {messages.map((message) => (
-              <ChatMessageItem
+                <ChatMessageItem
                   key={message.id}
                   message={message}
-              />
+                  onRepositoryPrompt={(prompt) => {
+                    void onSend(prompt);
+                  }}
+                  onOpenRepositoryDashboard={
+                    onOpenRepositoryDashboard
+                  }
+                />
             ))}
 
             {/* Stream Status */}
@@ -222,6 +249,12 @@ export default function ChatWindow({
         />
 
       </div>
+
+      <RepositoryDashboardDialog
+          open={selectedRepositoryDashboard !== null}
+          dashboard={selectedRepositoryDashboard}
+          onClose={onCloseRepositoryDashboard}
+      />
 
     </div>
   );
@@ -315,7 +348,15 @@ function ConversationLoading() {
 ========================================================= */
 
 interface ChatMessageItemProps {
-    message: ChatMessage;
+  message: ChatMessage;
+
+  onRepositoryPrompt: (
+    prompt: string
+  ) => void;
+
+  onOpenRepositoryDashboard: (
+    dashboard: RepositoryDashboardResponse
+  ) => void;
 }
 
 
@@ -324,7 +365,9 @@ interface ChatMessageItemProps {
 ========================================================= */
 
 function ChatMessageItem({
-    message,
+  message,
+  onRepositoryPrompt,
+  onOpenRepositoryDashboard,
 }: ChatMessageItemProps) {
     const isUser = message.role === "user";
     const isAssistant = message.role === "assistant";
@@ -343,19 +386,31 @@ function ChatMessageItem({
         )}
 
         <div className="min-w-0 flex-1 max-w-3xl">
-          {isAssistant &&
-          message.status === "processing" &&
-          !message.content ? (
-            <AssistantThinking />
-          ) : message.content ? (
-            isUser ? (
+          {isUser ? (
               <MessageBubble
-                role="user"
-                message={message.content}
+                  role="user"
+                  message={message.content}
               />
-            ) : (
-              <ChatResponse message={message} />
-            )
+          ) : message.messageType === "repository" ? (
+              <ChatResponse
+                  message={message}
+                  onRepositoryPrompt={onRepositoryPrompt}
+                  onOpenRepositoryDashboard={
+                      onOpenRepositoryDashboard
+                  }
+              />
+          ) : isAssistant &&
+            message.status === "processing" &&
+            !message.content ? (
+              <AssistantThinking />
+          ) : message.content ? (
+              <ChatResponse
+                  message={message}
+                  onRepositoryPrompt={onRepositoryPrompt}
+                  onOpenRepositoryDashboard={
+                      onOpenRepositoryDashboard
+                  }
+              />
           ) : null}
 
           {message.status === "failed" && (

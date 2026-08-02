@@ -8,7 +8,6 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 from collections.abc import Mapping
-from dataclasses import asdict, is_dataclass
 
 from src.modules.repositories.analysis.ai_summary_generator import (
     AISummaryGenerator,

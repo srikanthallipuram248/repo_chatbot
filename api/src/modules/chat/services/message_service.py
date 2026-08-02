@@ -118,6 +118,7 @@ class MessageService:
         conversation_id: str,
         content: str,
         sources: list | None = None,
+        message_metadata: dict | None = None,
     ) -> Message:
         """
         Store an assistant message.
@@ -131,6 +132,7 @@ class MessageService:
                 field_name="Assistant response",
             ),
             sources=sources or [],
+            message_metadata=message_metadata or {},
         )
 
         message = await self.repository.create(

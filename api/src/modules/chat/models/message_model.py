@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import TYPE_CHECKING
+
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -76,6 +77,18 @@ class Message(Base):
     )
 
     # ======================================================
+    # Additional Metadata
+    # Used for repository cards, dashboards,
+    # document metadata, future message types, etc.
+    # ======================================================
+
+    message_metadata: Mapped[dict] = mapped_column(
+        JSON,
+        nullable=False,
+        default=dict,
+    )
+
+    # ======================================================
     # Audit
     # ======================================================
 
@@ -97,7 +110,9 @@ class Message(Base):
 
     def __repr__(self) -> str:
         return (
-            f"Message(id={self.id!r}, "
+            f"Message("
+            f"id={self.id!r}, "
             f"conversation_id={self.conversation_id!r}, "
-            f"role={self.role.value!r})"
+            f"role={self.role.value!r}"
+            f")"
         )

@@ -1,161 +1,446 @@
-import React from "react";
+import {
+  Box,
+  Button,
+  Chip,
+  LinearProgress,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
+
+import { useNavigate } from "react-router-dom";
+
+import GitHubIcon from "@mui/icons-material/GitHub";
+import CloudUploadOutlinedIcon from "@mui/icons-material/CloudUploadOutlined";
+import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
+import ErrorOutlinedIcon from "@mui/icons-material/ErrorOutlined";
+import AutorenewIcon from "@mui/icons-material/Autorenew";
+import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+
+import type {
+  RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
 
 export interface RepositoryAnalysisCardProps {
+
+  repositoryId: string;
+
   repositoryName: string;
+
   sourceType: string;
+
   status: string;
+
   progress?: number;
+
   message?: string;
+
+  onPromptClick?: (
+      prompt: string
+  ) => void;
+
+  dashboard?: RepositoryDashboardResponse;
+
+  onOpenDashboard?: (
+      dashboard: RepositoryDashboardResponse
+  ) => void;
 }
 
-const RepositoryAnalysisCard: React.FC<
-  RepositoryAnalysisCardProps
-> = ({
+export default function RepositoryAnalysisCard({
+  repositoryId,
   repositoryName,
   sourceType,
   status,
   progress = 0,
   message,
-}) => {
+  onPromptClick,
+  dashboard,
+  onOpenDashboard,
+}: RepositoryAnalysisCardProps) {
+
+  const navigate = useNavigate();
+
   const normalizedStatus = status.toLowerCase();
-
-  const getStatusIcon = () => {
-    switch (normalizedStatus) {
-      case "queued":
-        return "⏳";
-
-      case "cloning":
-        return "📥";
-
-      case "indexing":
-        return "📚";
-
-      case "embedding":
-        return "🧠";
-
-      case "completed":
-        return "✅";
-
-      case "failed":
-        return "❌";
-
-      default:
-        return "🔄";
-    }
-  };
 
   const getStatusColor = () => {
     switch (normalizedStatus) {
       case "completed":
-        return "#16a34a";
+        return "success";
 
       case "failed":
-        return "#dc2626";
+        return "error";
 
       default:
-        return "#2563eb";
+        return "primary";
+    }
+  };
+
+  const getStatusIcon = () => {
+    switch (normalizedStatus) {
+      case "completed":
+        return <CheckCircleOutlinedIcon />;
+
+      case "failed":
+        return <ErrorOutlinedIcon />;
+
+      default:
+        return <AutorenewIcon />;
+    }
+  };
+
+  const getSourceIcon = () => {
+    switch (sourceType.toLowerCase()) {
+      case "github":
+        return <GitHubIcon />;
+
+      default:
+        return <CloudUploadOutlinedIcon />;
     }
   };
 
   return (
-    <div
-      style={{
-        border: "1px solid #e5e7eb",
-        borderRadius: 12,
-        padding: 16,
-        background: "#ffffff",
-        maxWidth: 550,
+    <Paper
+      elevation={0}
+      sx={{
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+        p: 3,
       }}
     >
-      <div
-        style={{
-          fontSize: 18,
-          fontWeight: 600,
-          marginBottom: 16,
-        }}
-      >
-        📦 Repository Analysis
-      </div>
+      <Stack spacing={3}>
 
-      <div
-        style={{
-          display: "grid",
-          rowGap: 10,
-        }}
-      >
-        <div>
-          <strong>Repository</strong>
+        {/* ===================================================== */}
+        {/* Header */}
+        {/* ===================================================== */}
 
-          <div>{repositoryName}</div>
-        </div>
-
-        <div>
-          <strong>Source</strong>
-
-          <div>{sourceType}</div>
-        </div>
-
-        <div>
-          <strong>Status</strong>
-
-          <div
-            style={{
-              color: getStatusColor(),
-              fontWeight: 600,
+        <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <Stack
+            direction="row"
+            spacing={2}
+            sx={{
+              alignItems: "center",
             }}
           >
-            {getStatusIcon()} {status}
-          </div>
-        </div>
+            {getSourceIcon()}
 
-        <div>
-          <strong>Progress</strong>
+            <Box>
+              <Typography
+                variant="h6"
+                sx={{
+                  fontWeight: 700,
+                }}
+              >
+                Repository Analysis
+              </Typography>
 
-          <div
-            style={{
-              marginTop: 8,
-              width: "100%",
-              height: 8,
-              background: "#e5e7eb",
-              borderRadius: 999,
-              overflow: "hidden",
+              <Typography
+                variant="body2"
+                color="text.secondary"
+              >
+                {repositoryName}
+              </Typography>
+            </Box>
+          </Stack>
+
+          <Chip
+            icon={getStatusIcon()}
+            label={status}
+            color={getStatusColor() as any}
+          />
+        </Stack>
+
+        {/* ===================================================== */}
+        {/* Progress */}
+        {/* ===================================================== */}
+
+        <Box>
+
+          <Stack
+          direction="row"
+          sx={{
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+            <Typography variant="body2">
+              Analysis Progress
+            </Typography>
+
+            <Typography variant="body2">
+              {progress}%
+            </Typography>
+
+          </Stack>
+
+          <LinearProgress
+            variant="determinate"
+            value={progress}
+            sx={{
+              height: 10,
+              borderRadius: 10,
             }}
-          >
-            <div
-              style={{
-                width: `${progress}%`,
-                height: "100%",
-                background: "#2563eb",
-                transition: "width 0.3s ease",
-              }}
-            />
-          </div>
+          />
 
-          <div
-            style={{
-              marginTop: 4,
-              fontSize: 12,
-              color: "#6b7280",
-            }}
-          >
-            {progress}%
-          </div>
-        </div>
+        </Box>
+
+        {/* ===================================================== */}
+        {/* Current Step */}
+        {/* ===================================================== */}
 
         {message && (
-          <div
-            style={{
-              marginTop: 12,
-              color: "#4b5563",
-              fontSize: 14,
-            }}
+          <Typography
+            variant="body2"
+            color="text.secondary"
           >
             {message}
-          </div>
+          </Typography>
         )}
-      </div>
-    </div>
-  );
-};
 
-export default RepositoryAnalysisCard;
+        {/* ===================================================== */}
+        {/* Completed Summary */}
+        {/* ===================================================== */}
+
+        {normalizedStatus === "completed" && (
+
+          <Stack spacing={2}>
+
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 2,
+                bgcolor: "#fafafa",
+              }}
+            >
+
+              <Typography
+                variant="subtitle2"
+                gutterBottom
+                sx={{
+                  fontWeight: 700,
+                }}
+              >
+                🎉 Repository Indexed Successfully
+              </Typography>
+
+              <Typography
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 2 }}
+              >
+                You can now ask questions about this repository
+                directly in chat or open the visual dashboard.
+              </Typography>
+
+              {dashboard?.summary && (
+
+                <Box
+                  sx={{
+                    mb: 2,
+                  }}
+                >
+
+                  <Typography
+                    variant="h6"
+                    gutterBottom
+                    sx={{
+                      fontWeight: 700,
+                    }}
+                  >
+                    AI Summary
+                  </Typography>
+
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                  >
+                    {dashboard.summary}
+                  </Typography>
+
+                </Box>
+
+              )}
+
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{
+                  flexWrap: "wrap",
+                }}
+              >
+
+                <Chip
+                  color="primary"
+                  label={`Files : ${
+                    dashboard?.files?.count ?? 0
+                  }`}
+                />
+
+                <Chip
+                  color="secondary"
+                  label={`Languages : ${
+                    Object.keys(
+                      dashboard?.languages ?? {}
+                    ).length
+                  }`}
+                />
+
+                <Chip
+                  color="info"
+                  label={`Frameworks : ${
+                    Object.keys(
+                      dashboard?.frameworks ?? {}
+                    ).length
+                  }`}
+                />
+
+                {dashboard?.health?.score !== undefined && (
+
+                  <Chip
+                    color="success"
+                    label={`Health : ${dashboard.health.score}%`}
+                  />
+
+                )}
+
+              </Stack>
+
+              <Box
+                sx={{
+                  mt: 3,
+                }}
+              >
+                <Typography
+                  variant="subtitle2"
+                  sx={{
+                    fontWeight: 700,
+                    mb: 1,
+                  }}
+                >
+                  Try asking:
+                </Typography>
+
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  useFlexGap
+                  sx={{
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <Chip
+                      clickable
+                      label="Explain project architecture"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "Explain the complete project architecture."
+                          )
+                      }
+                  />
+
+                  <Chip
+                      clickable
+                      label="Show folder structure"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "Show the complete folder structure."
+                          )
+                      }
+                  />
+
+                  <Chip
+                      clickable
+                      label="List APIs"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "List all REST APIs in this repository."
+                          )
+                      }
+                  />
+
+                  <Chip
+                      clickable
+                      label="Authentication flow"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "Explain the authentication flow."
+                          )
+                      }
+                  />
+
+                  <Chip
+                      clickable
+                      label="Database schema"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "Explain the database schema."
+                          )
+                      }
+                  />
+
+                  <Chip
+                      clickable
+                      label="Find main entry point"
+                      onClick={() =>
+                          onPromptClick?.(
+                              "Find the application's main entry point."
+                          )
+                      }
+                  />
+                </Stack>
+              </Box>
+
+            </Paper>
+
+            <Button
+                variant="contained"
+                fullWidth
+                startIcon={<VisibilityOutlinedIcon />}
+                onClick={() => {
+
+                    if (
+                        dashboard &&
+                        onOpenDashboard
+                    ) {
+
+                        onOpenDashboard(
+                            dashboard
+                        );
+
+                        return;
+                    }
+
+                    navigate(
+                        `/repositories/${repositoryId}`
+                    );
+
+                }}
+            >
+                View Repository Dashboard
+            </Button>
+
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              align="center"
+            >
+              Continue chatting normally. The AI can now answer
+              repository questions, document questions, and
+              general questions in the same conversation.
+            </Typography>
+
+          </Stack>
+
+        )}
+
+      </Stack>
+    </Paper>
+  );
+}

@@ -61,6 +61,7 @@ class ChatService:
         question: str,
         user_id: int,
         document_ids: Optional[list[int]] = None,
+        repository_id: str | None = None,
         web_search: bool = False,
     ) -> ChatResponse:
 
@@ -92,6 +93,7 @@ class ChatService:
             question=question,
             history=history,
             document_ids=document_ids,
+            repository_id=repository_id,
             web_search=web_search,
         )
 
@@ -109,7 +111,9 @@ class ChatService:
             conversation_id=conversation_id,
             content=result.answer or "",
             sources=result.sources,
+            message_metadata=result.metadata,
         )
+        
         return result
 
 
@@ -124,6 +128,7 @@ class ChatService:
         question: str,
         user_id: int,
         document_ids: Optional[list[int]] = None,
+        repository_id: str | None = None,
         web_search: bool = False,
     ):
 
@@ -142,6 +147,7 @@ class ChatService:
 
         full_answer = ""
         sources = []
+        message_metadata = {}
 
         # -----------------------------------------------------
         # Execute Streaming Graph
@@ -153,6 +159,7 @@ class ChatService:
             question=question,
             history=history,
             document_ids=document_ids,
+            repository_id=repository_id,
             web_search=web_search,
         ):
 
@@ -161,6 +168,9 @@ class ChatService:
 
             elif event["type"] == "sources":
                 sources = event["content"]
+
+            elif event["type"] == "metadata":
+                message_metadata = event["content"]
 
             # Always forward the complete event
             yield event
@@ -178,6 +188,7 @@ class ChatService:
             conversation_id=conversation_id,
             content=full_answer,
             sources=sources,
+            message_metadata=message_metadata,
         )
 
 
@@ -239,6 +250,7 @@ class ChatService:
         conversation_id: str,
         content: str,
         sources,
+        message_metadata: dict | None = None,
     ) -> None:
         """
         Save assistant response.
@@ -254,6 +266,7 @@ class ChatService:
                 conversation_id=conversation_id,
                 content=content,
                 sources=serialized_sources,
+                message_metadata=message_metadata,
             )
 
         except Exception:

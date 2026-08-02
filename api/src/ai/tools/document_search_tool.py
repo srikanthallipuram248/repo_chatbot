@@ -1,7 +1,7 @@
 """
 Enterprise Document Search Tool
 """
-
+import time
 import logging
 from typing import Any
 
@@ -15,7 +15,6 @@ from src.core.logging import get_logger
 from src.core.config import settings
 logger = get_logger(__name__)
 
-MIN_DOCUMENT_RELEVANCE = settings.ai.MIN_DOCUMENT_RELEVANCE
 
 
 class DocumentSearchTool(BaseTool):
@@ -39,6 +38,9 @@ class DocumentSearchTool(BaseTool):
     Return Context + Sources
     """
 
+    MIN_DOCUMENT_RELEVANCE = settings.ai.MIN_DOCUMENT_RELEVANCE
+    DEFAULT_RETRIEVAL_LIMIT = 50
+
     _hybrid_search = HybridSearchService()
     _reranker = RerankerService()
     _context_builder = ContextBuilder()
@@ -55,8 +57,9 @@ class DocumentSearchTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Search enterprise documents and return "
-            "relevant context."
+            "Search documents, OCR images, Google Drive files, "
+            "repositories and future knowledge sources using "
+            "hybrid semantic retrieval."
         )
 
     # ---------------------------------------------------------
@@ -68,27 +71,56 @@ class DocumentSearchTool(BaseTool):
         *,
         query: str,
         document_ids: list[int] | None = None,
+        repository_id: str | None = None,
+        knowledge_type: str | list[str] | None = None,
+        filename: str | None = None,
         limit: int = 50,
         top_k: int = 8,
-    ) -> dict[str, Any]:
+    ):
         """
         Execute the retrieval pipeline.
         """
 
-        query = query.strip()
+        query = (query or "").strip()
+
+        if not query:
+            logger.warning("Empty search query.")
+            return self._empty_result()
+
         logger.info(
             "Searching documents for query: %s",
             query,
         )
 
-        if not query:
-            return self._empty_result()
+        started = time.perf_counter()
+        
+        print("\n==============================")
+        print("DOCUMENT SEARCH TOOL")
+        print("Query:", query)
+        print("Document IDs:", document_ids)
+        print("Repository ID:", repository_id)
+        print("==============================")
 
-        filters = (
-            {"document_ids": document_ids}
-            if document_ids
-            else None
-        )
+        filters: dict[str, Any] = {}
+
+        if document_ids:
+            filters["document_ids"] = document_ids
+
+        if repository_id:
+            filters["repository_id"] = repository_id
+
+        if knowledge_type:
+            filters["knowledge_type"] = knowledge_type
+        
+        if filename:
+
+            filename = filename.strip()
+
+            if filename:
+                filters["filename"] = filename
+
+        if not filters:
+            filters = None
 
         try:
 
@@ -101,14 +133,130 @@ class DocumentSearchTool(BaseTool):
                 query,
             )
 
+            print("\nFilters:")
+            print(filters)
+
             retrieved_chunks = self.hybrid_search.search(
                 query=query,
-                limit=max(limit, 50),
+                limit=max(
+                    limit,
+                    self.DEFAULT_RETRIEVAL_LIMIT,
+                ),
                 filters=filters,
             )
-            print("Retrieved:", len(retrieved_chunks))
-            print(retrieved_chunks[:2])
+            
+            print("\nRetrieved:", len(retrieved_chunks))
 
+            for i, chunk in enumerate(retrieved_chunks[:5]):
+                print(f"\nChunk {i+1}")
+                print("Document:", chunk.get("document_id"))
+                print("Filename:", chunk.get("filename"))
+                print("Repository:", chunk.get("repository_id"))
+                print("Hybrid:", chunk.get("hybrid_score"))
+                print("Vector:", chunk.get("vector_score"))
+                print("BM25:", chunk.get("bm25_score"))
+            
+            knowledge_types: dict[str, int] = {}
+            
+            file_types: dict[str, int] = {}
+
+            extensions: dict[str, int] = {}
+            repositories: dict[str, int] = {}
+            drive_files = 0
+            image_files = 0
+            document_files = 0
+
+            for chunk in retrieved_chunks:
+
+                knowledge_type = chunk.get(
+                    "knowledge_type",
+                    "document",
+                )
+
+                knowledge_types[knowledge_type] = (
+                    knowledge_types.get(
+                        knowledge_type,
+                        0,
+                    )
+                    + 1
+                )
+
+                file_type = (
+                    chunk.get("file_type")
+                    or "unknown"
+                )
+
+                file_types[file_type] = (
+                    file_types.get(
+                        file_type,
+                        0,
+                    )
+                    + 1
+                )
+
+                extension = (
+                    chunk.get("extension")
+                    or "unknown"
+                )
+
+                extensions[extension] = (
+                    extensions.get(
+                        extension,
+                        0,
+                    )
+                    + 1
+                )
+
+                repository = chunk.get("repository_id")
+
+                if repository:
+                    repositories[repository] = (
+                        repositories.get(repository, 0) + 1
+                    )
+
+                if chunk.get("drive_file_id"):
+                    drive_files += 1
+
+                if chunk.get("knowledge_type") == "image":
+                    image_files += 1
+                else:
+                    document_files += 1
+
+            logger.info(
+                "Knowledge Types : %s",
+                knowledge_types,
+            )
+
+            logger.info(
+                "File Types : %s",
+                file_types,
+            )
+
+            logger.info(
+                "Extensions : %s",
+                extensions,
+            )
+            
+            logger.info(
+                "Repository Results : %d",
+                len(repositories),
+            )
+
+            logger.info(
+                "Google Drive Results : %d",
+                drive_files,
+            )
+
+            logger.info(
+                "Image Results : %d",
+                image_files,
+            )
+
+            logger.info(
+                "Document Results : %d",
+                document_files,
+            )
+            
             logger.info("Retrieved %d chunks", len(retrieved_chunks))
 
             for chunk in retrieved_chunks:
@@ -131,13 +279,21 @@ class DocumentSearchTool(BaseTool):
 
             for i, chunk in enumerate(retrieved_chunks, start=1):
                 logger.info(
-                    "[%d] title=%s | hybrid=%s | vector=%s | bm25=%s | text=%s",
+                    "[%d] [%s] %s | hybrid=%.4f | reranker=%.4f",
                     i,
+                    chunk.get(
+                        "knowledge_type",
+                        "document",
+                    ),
                     chunk.get("title"),
-                    chunk.get("hybrid_score"),
-                    chunk.get("vector_score"),
-                    chunk.get("bm25_score"),
-                    chunk.get("text", "")[:200],
+                    chunk.get(
+                        "hybrid_score",
+                        0,
+                    ),
+                    chunk.get(
+                        "reranker_score",
+                        0,
+                    ),
                 )
 
             logger.info("=" * 80)
@@ -160,19 +316,31 @@ class DocumentSearchTool(BaseTool):
                 documents=retrieved_chunks,
                 top_k=top_k,
             )
-
-            print("=" * 80)
-            print("RERANKED CHUNKS:", len(reranked_chunks))
+            
+            print("\nRERANK RESULTS")
 
             for chunk in reranked_chunks:
                 print(
-                    "reranker_score:",
-                    chunk.get("reranker_score"),
-                    "hybrid:",
-                    chunk.get("hybrid_score"),
+                    chunk.get("filename"),
+                    chunk.get("reranker_score")
+                )
+            
+            
+            logger.info("=" * 80)
+
+            logger.info("RERANK RESULTS")
+
+            for chunk in reranked_chunks:
+
+                logger.info(
+                    "%s | %.4f",
+                    chunk.get("filename"),
+                    chunk.get("reranker_score", 0),
                 )
 
-            print("MIN_DOCUMENT_RELEVANCE:", MIN_DOCUMENT_RELEVANCE)
+            logger.info("=" * 80)
+            
+            
             logger.debug(
                 "Reranker returned %d chunks.",
                 len(reranked_chunks),
@@ -180,10 +348,32 @@ class DocumentSearchTool(BaseTool):
             # ---------------------------------------------
             # Remove duplicates
             # ---------------------------------------------
+            
+            threshold = (
+                self.MIN_DOCUMENT_RELEVANCE
+                or 0.25
+            )
 
             reranked_chunks = self._deduplicate(
                 reranked_chunks
             )
+            print("\nThreshold:", threshold)
+            reranked_chunks = [
+                chunk
+                for chunk in reranked_chunks
+                if chunk.get(
+                    "reranker_score",
+                    chunk.get("hybrid_score", 0),
+                ) >= threshold
+            ]
+
+            logger.info(
+                "Relevant chunks after filtering: %d",
+                len(reranked_chunks),
+            )
+
+            if not reranked_chunks:
+                return self._empty_result()
             logger.debug(
                 "After deduplication | chunks=%d",
                 len(reranked_chunks),
@@ -192,14 +382,6 @@ class DocumentSearchTool(BaseTool):
             # ---------------------------------------------
             # Relevance Validation
             # ---------------------------------------------
-
-            if not reranked_chunks:
-
-                logger.info(
-                    "No relevant documents after reranking."
-                )
-
-                return self._empty_result()
 
             top_document = reranked_chunks[0]
 
@@ -216,7 +398,7 @@ class DocumentSearchTool(BaseTool):
             logger.info(
                 "Top score %.4f (threshold %.4f)",
                 top_score,
-                MIN_DOCUMENT_RELEVANCE,
+                self.MIN_DOCUMENT_RELEVANCE,
             )
 
             logger.info(
@@ -224,21 +406,28 @@ class DocumentSearchTool(BaseTool):
                 top_score,
             )
 
-            print("TOP SCORE:", top_score)
-            print("THRESHOLD:", MIN_DOCUMENT_RELEVANCE)
             
             # Reject only when the reranker finds essentially nothing.
             # The BAAI/bge-reranker-v2-m3 model produces raw scores, which
             # are often well below 0.2 even for relevant documents.
 
-            if top_score <= 0.0:
+            if top_score < threshold:
 
                 logger.info(
-                    "No relevant repository context found. Top score %.6f",
+                    "Rejected retrieved context."
+                )
+
+                logger.info(
+                    "Top score %.4f below threshold %.4f",
                     top_score,
+                    threshold,
                 )
 
                 return self._empty_result()
+
+            logger.info(
+                "Accepted retrieved context."
+            )
 
             logger.info(
                 "Using retrieved repository context. Top score %.6f",
@@ -253,9 +442,9 @@ class DocumentSearchTool(BaseTool):
 
                 logger.debug("=" * 80)
                 logger.debug("Question: %s", query)
-                logger.debug(
-                    "Retrieved %d chunks",
-                    len(reranked_chunks),
+                logger.info(
+                    "Retrieved %d chunks from hybrid search",
+                    len(retrieved_chunks),
                 )
 
                 for index, chunk in enumerate(
@@ -316,14 +505,47 @@ class DocumentSearchTool(BaseTool):
                 len(context["sources"]),
                 len(reranked_chunks),
             )
+            
+            logger.info(
+                "Image Chunks : %d",
+                knowledge_types.get(
+                    "image",
+                    0,
+                ),
+            )
+
+            logger.info(
+                "Document Chunks : %d",
+                knowledge_types.get(
+                    "document",
+                    0,
+                ),
+            )
+            
+            logger.info(
+                "Document search completed in %.2f ms",
+                (time.perf_counter() - started) * 1000,
+            )
 
             return {
                 "context": context["context"],
                 "sources": context["sources"],
                 "documents": reranked_chunks,
-                "documents_found": True,
-                "retrieved_count": len(retrieved_chunks),
-                "returned_count": len(reranked_chunks),
+                "documents_found": bool(context["context"].strip()),
+                "statistics": {
+                    "retrieved_count": len(retrieved_chunks),
+                    "returned_count": len(reranked_chunks),
+                    "knowledge_types": knowledge_types,
+                    "file_types": file_types,
+                    "extensions": extensions,
+                    "repositories": repositories,
+                    "image_results": image_files,
+                    "document_results": document_files,
+                    "drive_results": drive_files,
+                    "elapsed_ms": (
+                        time.perf_counter() - started
+                    ) * 1000,
+                },
             }
         
         
@@ -349,8 +571,17 @@ class DocumentSearchTool(BaseTool):
             "sources": [],
             "documents": [],
             "documents_found": False,
-            "retrieved_count": 0,
-            "returned_count": 0,
+            "statistics": {
+                "retrieved_count": 0,
+                "returned_count": 0,
+                "knowledge_types": {},
+                "file_types": {},
+                "extensions": {},
+                "repositories": {},
+                "image_results": 0,
+                "document_results": 0,
+                "drive_results": 0,
+            },
         }
 
     @staticmethod
@@ -367,9 +598,12 @@ class DocumentSearchTool(BaseTool):
         for chunk in chunks:
 
             key = (
+                chunk.get("knowledge_type"),
+                chunk.get("repository_id"),
                 chunk.get("document_id"),
+                chunk.get("drive_file_id"),
                 chunk.get("page_number"),
-                chunk.get("chunk_index"),
+                chunk.get("chunk_id"),
             )
 
             if key in seen:
@@ -379,3 +613,5 @@ class DocumentSearchTool(BaseTool):
             results.append(chunk)
 
         return results
+    
+    

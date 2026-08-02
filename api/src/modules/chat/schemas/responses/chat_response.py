@@ -1,4 +1,6 @@
-from uuid import UUID
+from __future__ import annotations
+
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -9,6 +11,9 @@ from src.modules.chat.schemas.responses.response_types import (
 
 
 class SourceResponse(BaseModel):
+    """
+    Supporting source information.
+    """
 
     type: str = "document"
 
@@ -31,7 +36,7 @@ class SourceResponse(BaseModel):
 
 class ResponseSection(BaseModel):
     """
-    Represents one UI section in the response.
+    Represents one UI section.
     """
 
     title: str
@@ -42,7 +47,7 @@ class ResponseSection(BaseModel):
 
     items: list[str] = Field(default_factory=list)
 
-    table: list[dict] = Field(default_factory=list)
+    table: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ResponseContent(BaseModel):
@@ -61,19 +66,51 @@ class ResponseContent(BaseModel):
 
 class ChatResponse(BaseModel):
     """
-    Complete chat response returned to the frontend.
+    Complete response returned to frontend.
     """
 
-    # Legacy plain-text response
+    # Legacy response
     answer: str | None = None
 
-    # New structured response
+    # Structured response
     content: ResponseContent | None = None
 
-    sources: list[SourceResponse] = Field(default_factory=list)
+    # Supporting sources
+    sources: list[SourceResponse] = Field(
+        default_factory=list
+    )
 
+    # Whether enterprise knowledge was found
     documents_found: bool = False
 
-    response_type: ResponseType = ResponseType.DOCUMENT
+    # Response type
+    response_type: ResponseType = (
+        ResponseType.DOCUMENT
+    )
 
-    actions: list[str] = Field(default_factory=list)
+    # Frontend actions
+    actions: list[str] = Field(
+        default_factory=list
+    )
+
+    # Enterprise metadata
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+        description=(
+            "Additional metadata used by frontend "
+            "to determine whether the answer came "
+            "from documents, repositories, images, "
+            "Google Drive, web search or general AI."
+        ),
+        examples=[
+            {
+                "answer_source": "repository",
+                "knowledge_type": "repository",
+                "documents_found": True,
+                "repository_used": True,
+                "image_used": False,
+                "drive_used": False,
+                "web_used": False,
+            }
+        ],
+    )

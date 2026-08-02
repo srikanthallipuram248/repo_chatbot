@@ -1,142 +1,173 @@
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
+import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
 
 import {
-    Box,
-    Chip,
-    Divider,
-    Paper,
-    Stack,
-    Typography,
+  Chip,
+  Divider,
+  Paper,
+  Stack,
+  Typography,
 } from "@mui/material";
 
-const architecture = [
-    "React + Vite",
-    "FastAPI",
-    "LangGraph + OpenAI",
-    "Hybrid Search",
-    "Qdrant",
-    "PostgreSQL",
-];
+import type {
+  ArchitectureNode,
+} from "@/types/repository";
 
-const modules = [
-    "Authentication",
-    "AI Chat",
-    "Repository Analysis",
-    "Documents",
-    "Google Drive",
-];
+interface RepositoryArchitectureProps {
+  architecture: ArchitectureNode[];
+}
 
-const techStack = [
-    "React",
-    "TypeScript",
-    "FastAPI",
-    "PostgreSQL",
-    "Qdrant",
-    "Redis",
-    "Docker",
-];
+export default function RepositoryArchitecture({
+  architecture,
+}: RepositoryArchitectureProps) {
+  const frameworks = architecture.filter(
+    (item) => item.type === "framework",
+  );
 
-export default function RepositoryArchitecture() {
-    return (
-        <Paper
-            elevation={0}
-            sx={{
-                p: 3,
-                borderRadius: 3,
-                border: "1px solid",
-                borderColor: "divider",
-            }}
-        >
-            <Typography
-                variant="h6"
-                fontWeight={600}
-                mb={3}
-            >
-                Architecture Overview
-            </Typography>
+  const modules = architecture.filter(
+    (item) => item.type === "module",
+  );
 
-            <Stack spacing={2}>
+  const technologies = architecture.filter(
+    (item) =>
+      item.type === "technology" ||
+      item.type === "database" ||
+      item.type === "library",
+  );
 
-                {architecture.map((item, index) => (
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: 3,
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+      }}
+    >
+      <Typography
+        variant="h6"
+        fontWeight={600}
+        mb={3}
+      >
+        Architecture Overview
+      </Typography>
 
-                    <Stack
-                        key={item}
-                        alignItems="center"
-                        spacing={1}
-                    >
-                        <Chip
-                            icon={<AccountTreeOutlinedIcon />}
-                            label={item}
-                            color="primary"
-                            variant="outlined"
-                        />
+      {/* Frameworks */}
 
-                        {index !== architecture.length - 1 && (
-                            <Typography
-                                color="text.secondary"
-                                fontSize={20}
-                            >
-                                ↓
-                            </Typography>
-                        )}
-                    </Stack>
-
-                ))}
-
-            </Stack>
-
-            <Divider sx={{ my: 4 }} />
-
-            <Typography
-                variant="subtitle1"
-                fontWeight={600}
-                mb={2}
-            >
-                Repository Modules
-            </Typography>
-
+      <Stack spacing={2}>
+        {frameworks.length === 0 ? (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+          >
+            No frameworks detected.
+          </Typography>
+        ) : (
+          frameworks.map((framework, index) => (
             <Stack
-                direction="row"
-                spacing={1}
-                flexWrap="wrap"
-                useFlexGap
+              key={framework.id}
+              spacing={1}
+              sx={{
+                alignItems: "center",
+              }}
             >
-                {modules.map((module) => (
-                    <Chip
-                        key={module}
-                        icon={<CheckCircleOutlineIcon />}
-                        label={module}
-                        color="success"
-                        variant="outlined"
-                    />
-                ))}
+              <Chip
+                icon={<AccountTreeOutlinedIcon />}
+                label={framework.name}
+                color="primary"
+                variant="outlined"
+              />
+
+              {index !== frameworks.length - 1 && (
+                <Typography
+                  color="text.secondary"
+                  fontSize={20}
+                >
+                  ↓
+                </Typography>
+              )}
             </Stack>
+          ))
+        )}
+      </Stack>
 
-            <Divider sx={{ my: 4 }} />
+      <Divider sx={{ my: 4 }} />
 
-            <Typography
-                variant="subtitle1"
-                fontWeight={600}
-                mb={2}
-            >
-                Technology Stack
-            </Typography>
+      {/* Modules */}
 
-            <Stack
-                direction="row"
-                spacing={1}
-                flexWrap="wrap"
-                useFlexGap
-            >
-                {techStack.map((tech) => (
-                    <Chip
-                        key={tech}
-                        label={tech}
-                    />
-                ))}
-            </Stack>
+      <Typography
+        variant="subtitle1"
+        fontWeight={600}
+        mb={2}
+      >
+        Repository Modules
+      </Typography>
 
-        </Paper>
-    );
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{
+          flexWrap: "wrap",
+        }}
+      >
+        {modules.length === 0 ? (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+          >
+            No modules detected.
+          </Typography>
+        ) : (
+          modules.map((module) => (
+            <Chip
+              key={module.id}
+              icon={<CheckCircleOutlinedIcon />}
+              label={module.name}
+              color="success"
+              variant="outlined"
+            />
+          ))
+        )}
+      </Stack>
+
+      <Divider sx={{ my: 4 }} />
+
+      {/* Technologies */}
+
+      <Typography
+        variant="subtitle1"
+        fontWeight={600}
+        mb={2}
+      >
+        Technology Stack
+      </Typography>
+
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{
+          flexWrap: "wrap",
+        }}
+      >
+        {technologies.length === 0 ? (
+          <Typography
+            variant="body2"
+            color="text.secondary"
+          >
+            No technologies detected.
+          </Typography>
+        ) : (
+          technologies.map((tech) => (
+            <Chip
+              key={tech.id}
+              label={tech.name}
+            />
+          ))
+        )}
+      </Stack>
+    </Paper>
+  );
 }

@@ -55,7 +55,13 @@ class RerankerService:
         Falls back to Hybrid Score ranking if reranking fails.
         """
 
-        if not documents or top_k <= 0:
+        query = query.strip()
+
+        if (
+            not query
+            or not documents
+            or top_k <= 0
+        ):
             return []
 
         logger.info(
@@ -67,6 +73,12 @@ class RerankerService:
         started = time.perf_counter()
 
         try:
+            
+            documents = [
+                doc
+                for doc in documents
+                if doc.get("text")
+            ]
 
             ranked_documents = self.reranker.rerank(
                 query=query,
@@ -84,6 +96,28 @@ class RerankerService:
             )
 
             self._log_scores(ranked_documents)
+            
+            knowledge_stats: dict[str, int] = {}
+
+            for doc in ranked_documents:
+
+                knowledge = doc.get(
+                    "knowledge_type",
+                    "document",
+                )
+
+                knowledge_stats[knowledge] = (
+                    knowledge_stats.get(
+                        knowledge,
+                        0,
+                    )
+                    + 1
+                )
+
+            logger.info(
+                "Reranked Knowledge Types: %s",
+                knowledge_stats,
+            )
 
             return ranked_documents
 
@@ -121,9 +155,15 @@ class RerankerService:
 
         ranked_documents = sorted(
             documents,
-            key=lambda doc: doc.get(
-                "hybrid_score",
-                0.0,
+            key=lambda doc: (
+                doc.get(
+                    "hybrid_score",
+                    0.0,
+                ),
+                doc.get(
+                    "vector_score",
+                    0.0,
+                ),
             ),
             reverse=True,
         )
@@ -172,8 +212,8 @@ class RerankerService:
                     "bm25=%.4f"
                 ),
                 rank,
-                doc.get("filename")
-                or doc.get("title"),
+                f"{doc.get('knowledge_type', 'document')} | "
+                f"{doc.get('filename') or doc.get('title')}",
                 doc.get(
                     "reranker_score",
                     0.0,

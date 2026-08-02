@@ -10,8 +10,6 @@ from src.modules.repositories.parser.models.parsed_function import (
 class FunctionParser:
     """
     Parses Python functions into language-independent ParsedFunction models.
-
-    By default only top-level functions are returned.
     """
 
     def parse(
@@ -34,7 +32,7 @@ class FunctionParser:
                 continue
 
             functions.append(
-                self.parse_function(
+                self.parse_node(
                     node=node,
                     source=source,
                     is_method=False,
@@ -43,7 +41,7 @@ class FunctionParser:
 
         return functions
 
-    def parse_function(
+    def parse_node(
         self,
         node: ast.FunctionDef | ast.AsyncFunctionDef,
         source: str,
@@ -54,11 +52,13 @@ class FunctionParser:
         Parse a single function or method.
         """
 
+        decorators = self._get_decorators(node)
+
         return ParsedFunction(
             name=node.name,
             line=node.lineno,
             arguments=self._get_arguments(node),
-            decorators=self._get_decorators(node),
+            decorators=decorators,
             return_type=self._get_return_type(node),
             is_async=isinstance(
                 node,
@@ -70,6 +70,20 @@ class FunctionParser:
                 source,
                 node,
             ),
+            metadata={
+                "is_generator": str(
+                    self._is_generator(node)
+                ),
+                "is_staticmethod": str(
+                    "staticmethod" in decorators
+                ),
+                "is_classmethod": str(
+                    "classmethod" in decorators
+                ),
+                "is_property": str(
+                    "property" in decorators
+                ),
+            },
         )
 
     @staticmethod
@@ -168,3 +182,19 @@ class FunctionParser:
             )
         except Exception:
             return None
+
+    @staticmethod
+    def _is_generator(
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+    ) -> bool:
+
+        return any(
+            isinstance(
+                child,
+                (
+                    ast.Yield,
+                    ast.YieldFrom,
+                ),
+            )
+            for child in ast.walk(node)
+        )

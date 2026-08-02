@@ -38,6 +38,14 @@ class ChatRequest(BaseModel):
         description="Optional list of document IDs to search.",
         examples=[[1, 5, 12]],
     )
+    
+    repository_id: str | None = Field(
+        default=None,
+        description="Repository UUID for repository-aware chat.",
+        examples=[
+            "0e2467e6-1b9a-4996-b961-acc3d72578e5",
+        ],
+    )
 
     web_search: bool = Field(
         default=False,

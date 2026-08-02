@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from time import perf_counter
 from typing import Iterator
+from uuid import UUID
 
+from src.core.logging import get_logger
 from src.modules.repositories.models.repository_file_model import (
     RepositoryFileModel,
 )
@@ -18,14 +19,15 @@ from src.modules.repositories.scanner.language_detector import (
     LanguageDetector,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 class RepositoryScanner:
     """
     Scans a repository and returns supported source files.
 
-    Responsibilities:
+    Responsibilities
+    ----------------
     - Validate repository path
     - Enumerate repository files
     - Filter unsupported files
@@ -33,71 +35,82 @@ class RepositoryScanner:
     - Calculate checksum
     - Build RepositoryFileModel objects
 
-    This class must remain generic and independent of any language,
-    framework, parser, or AI logic.
+    This class intentionally contains no parser,
+    AI or framework-specific logic.
     """
 
     def scan(
         self,
-        repository_id: str,
+        repository_id: UUID | str,
         repository_path: str,
     ) -> list[RepositoryFileModel]:
+
+        started = perf_counter()
 
         root = Path(repository_path).resolve()
 
         self._validate_repository(root)
 
-        logger.info("Scanning repository: %s", root)
-
-        start_time = perf_counter()
+        logger.info(
+            "Scanning repository: %s",
+            root,
+        )
 
         repository_files: list[RepositoryFileModel] = []
 
-        visited_files = 0
-        skipped_files = 0
-        failed_files = 0
+        visited = 0
+        supported = 0
+        skipped = 0
+        failed = 0
 
-        for path in self._iter_files(root):
+        for file_path in self._iter_files(root):
 
-            visited_files += 1
+            visited += 1
 
-            if FileFilter.should_skip(path):
-                skipped_files += 1
+            if not file_path.is_file():
+                continue
+
+            if FileFilter.should_skip(file_path):
+                skipped += 1
                 continue
 
             try:
 
                 repository_files.append(
                     self._build_repository_file(
-                        repository_id=repository_id,
+                        repository_id=str(repository_id),
                         repository_root=root,
-                        file_path=path,
+                        file_path=file_path,
                     )
                 )
 
+                supported += 1
+
             except Exception:
 
-                failed_files += 1
+                failed += 1
 
                 logger.exception(
-                    "Failed to scan file: %s",
-                    path,
+                    "Failed scanning file: %s",
+                    file_path,
                 )
 
-        duration = perf_counter() - start_time
+        elapsed = perf_counter() - started
 
         logger.info(
             (
                 "Repository scan completed | "
-                "Visited=%d | Supported=%d | "
-                "Skipped=%d | Failed=%d | "
-                "Duration=%.2fs"
+                "visited=%d "
+                "supported=%d "
+                "skipped=%d "
+                "failed=%d "
+                "duration=%.2fs"
             ),
-            visited_files,
-            len(repository_files),
-            skipped_files,
-            failed_files,
-            duration,
+            visited,
+            supported,
+            skipped,
+            failed,
+            elapsed,
         )
 
         return repository_files
@@ -121,8 +134,13 @@ class RepositoryScanner:
     def _iter_files(
         repository_root: Path,
     ) -> Iterator[Path]:
+        """
+        Yield repository files in deterministic order.
+        """
 
-        yield from sorted(repository_root.rglob("*"))
+        yield from sorted(
+            repository_root.rglob("*")
+        )
 
     @staticmethod
     def _build_repository_file(
@@ -135,9 +153,17 @@ class RepositoryScanner:
 
         return RepositoryFileModel(
             repository_id=repository_id,
-            path=str(file_path.relative_to(repository_root)),
+            path=str(
+                file_path.relative_to(
+                    repository_root
+                )
+            ),
             extension=file_path.suffix.lower(),
-            language=LanguageDetector.detect(file_path),
+            language=LanguageDetector.detect(
+                file_path
+            ),
             size=stat.st_size,
-            checksum=ChecksumService.calculate(file_path),
+            checksum=ChecksumService.calculate(
+                file_path
+            ),
         )

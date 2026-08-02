@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import time
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+
+from src.core.logging import get_logger
 
 from src.modules.repositories.repositories.repository_analysis_repository import (
     RepositoryAnalysisRepository,
@@ -19,12 +22,19 @@ from src.modules.repositories.schemas.repository_dashboard_response import (
     RepositoryInfoResponse,
 )
 
+logger = get_logger(__name__)
+
 
 class RepositoryDashboardService:
     """
     Repository Dashboard Service.
 
-    Responsible for retrieving repository dashboard data.
+    Responsibilities
+    ----------------
+    - Load repository information
+    - Load repository analysis
+    - Load repository file statistics
+    - Build dashboard response
     """
 
     def __init__(
@@ -40,56 +50,55 @@ class RepositoryDashboardService:
         repository_id: UUID,
     ) -> RepositoryDashboardResponse:
         """
-        Get repository dashboard.
-
-        Returns:
-            RepositoryDashboardResponse
+        Return repository dashboard information.
         """
 
+        logger.info(
+            "Loading dashboard for repository %s",
+            repository_id,
+        )
+
+        started = time.perf_counter()
+
         repository = self.repository_repository.get_by_id(
-            repository_id
+            repository_id,
         )
 
         if repository is None:
+
+            logger.warning(
+                "Repository not found: %s",
+                repository_id,
+            )
+
             raise ValueError(
                 "Repository not found."
             )
 
         analysis = self.analysis_repository.get_by_repository_id(
-            repository_id
+            repository_id,
         )
 
         files = self.file_repository.get_by_repository_id(
-            repository_id
+            repository_id,
         )
 
-        analysis_data = {}
-        summary = None
+        analysis_data: dict = {}
+        summary: str | None = None
 
         if analysis is not None:
+
             analysis_data = analysis.analysis or {}
             summary = analysis.ai_summary
 
-        return RepositoryDashboardResponse(
+        response = RepositoryDashboardResponse(
             repository=RepositoryInfoResponse(
                 id=repository.id,
                 name=repository.name,
-                branch=getattr(
-                    repository,
-                    "default_branch",
-                    None,
-                ),
-                status=(
-                    repository.status.value
-                    if hasattr(repository.status, "value")
-                    else str(repository.status)
-                ),
-                source=(
-                    repository.source.value
-                    if hasattr(repository.source, "value")
-                    else str(repository.source)
-                ),
-                url=repository.url,
+                branch=repository.branch,
+                status=repository.status,
+                source=repository.source_type,
+                url=repository.source_url,
             ),
             summary=summary,
             statistics=analysis_data.get(
@@ -120,3 +129,19 @@ class RepositoryDashboardService:
                 count=len(files),
             ),
         )
+
+        logger.info(
+            (
+                "Dashboard loaded | "
+                "repository=%s "
+                "files=%d "
+                "analysis=%s "
+                "time=%.2f ms"
+            ),
+            repository.name,
+            len(files),
+            analysis is not None,
+            (time.perf_counter() - started) * 1000,
+        )
+
+        return response

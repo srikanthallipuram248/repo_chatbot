@@ -57,6 +57,7 @@ async def chat(
         question=request.message,
         user_id=current_user.id,
         document_ids=request.document_ids,
+        repository_id=request.repository_id,
         web_search=request.web_search,
     )
 
@@ -87,6 +88,7 @@ async def stream_chat(
                 question=request.message,
                 user_id=current_user.id,
                 document_ids=request.document_ids,
+                repository_id=request.repository_id,
                 web_search=request.web_search,
             ):
 

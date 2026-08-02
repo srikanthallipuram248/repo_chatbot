@@ -4,39 +4,40 @@ import json
 from dataclasses import asdict
 
 from src.modules.repositories.analysis.architecture_analyzer import (
-    ArchitectureAnalysis
+    ArchitectureAnalysis,
 )
 from src.modules.repositories.analysis.dependency_analyzer import (
-    DependencyAnalysis
+    DependencyAnalysis,
 )
-
 from src.modules.repositories.analysis.framework_analyzer import (
-    FrameworkAnalysis
+    FrameworkAnalysis,
 )
-
 from src.modules.repositories.analysis.health_analyzer import (
-    HealthAnalysis
+    HealthAnalysis,
 )
-
 from src.modules.repositories.analysis.language_analyzer import (
-    LanguageAnalysis
+    LanguageAnalysis,
+)
+from src.modules.repositories.analysis.statistics_analyzer import (
+    StatisticsAnalysis,
 )
 
-from src.modules.repositories.analysis.statistics_analyzer import (
-    StatisticsAnalysis
-)
 
 class AISummaryGenerator:
     """
-    Builds the prompt used by the LLM to generate
-    a repository summary.
+    Enterprise Repository Summary Prompt Builder.
 
-    This class is responsible only for prompt construction.
-    It never calls an LLM.
+    Responsibilities
+    ----------------
+    - Convert repository analysis into an LLM prompt.
+    - Keep prompts provider-independent.
+    - Never invoke an LLM.
+    - Never infer repository information.
     """
 
     def build_prompt(
         self,
+        *,
         repository_name: str,
         statistics: StatisticsAnalysis,
         languages: LanguageAnalysis,
@@ -56,53 +57,106 @@ class AISummaryGenerator:
             "Health": asdict(health),
         }
 
-        prompt = [
-            "You are an expert software architect.",
+        prompt: list[str] = [
+
+            "You are a senior software architect and repository analysis expert.",
+
             "",
-            "Analyze the repository metadata below and generate a professional repository report.",
+
+            (
+                "Analyze ONLY the repository metadata provided below. "
+                "Generate a professional technical report suitable for an "
+                "enterprise engineering dashboard."
+            ),
+
+            "",
+
+            (
+                "The repository may use any programming language, framework, "
+                "build system, architecture, or deployment model. "
+                "Do not make language-specific assumptions."
+            ),
+
+            "",
+
+            "Repository Metadata",
+            "===================",
             "",
         ]
 
-        for title, data in sections.items():
+        for title, value in sections.items():
 
             prompt.append(f"{title}:")
 
-            if isinstance(data, str):
-                prompt.append(data)
+            if isinstance(value, str):
+
+                prompt.append(value)
+
             else:
+
                 prompt.append(
                     json.dumps(
-                        data,
+                        value,
                         indent=2,
+                        ensure_ascii=False,
                     )
                 )
 
             prompt.append("")
 
         prompt.extend(
+
             [
+
                 "Generate the report using the following sections:",
+
                 "",
+
                 "1. Repository Overview",
                 "2. Repository Purpose",
-                "3. Technology Stack",
-                "4. Architecture Summary",
-                "5. Main Modules",
-                "6. API Layer",
-                "7. Database Layer",
-                "8. Strengths",
-                "9. Weaknesses",
-                "10. Improvement Suggestions",
+                "3. Primary Programming Languages",
+                "4. Frameworks and Libraries",
+                "5. Repository Structure",
+                "6. Architecture Pattern",
+                "7. Main Components",
+                "8. API Layer (if detected)",
+                "9. Database Layer (if detected)",
+                "10. Dependency Analysis",
+                "11. Repository Health",
+                "12. Strengths",
+                "13. Risks",
+                "14. Improvement Suggestions",
+
                 "",
+
                 "Rules:",
-                "- Keep the report concise.",
-                "- Use professional language.",
-                "- Base conclusions only on the provided metadata.",
-                "- Do not invent missing information.",
-                "- Use bullet points where appropriate.",
-                "- The report should be suitable for an enterprise dashboard.",
+
+                "- Use ONLY the supplied repository metadata.",
+                "- Never invent files, folders, APIs, databases, services, frameworks, or implementation details.",
+                "- Never guess technologies.",
+                "- Never fabricate repository capabilities.",
+                "- Never fabricate architecture patterns.",
+                "- If information is unavailable, write 'Not detected.'",
+                "- Base every conclusion on the provided metadata.",
+                "- Keep explanations concise and technically accurate.",
+                "- Prefer bullet points where appropriate.",
+                "- Avoid marketing language.",
+                "- Avoid repeating the same information.",
+                "- Produce clean Markdown.",
+                "- The report must be suitable for enterprise documentation.",
+                "- The report must remain language-agnostic and framework-agnostic.",
+
+                "",
+
+                "Output Requirements:",
+
+                "- Use Markdown headings.",
+                "- Use bullet lists where appropriate.",
+                "- Highlight important findings.",
+                "- Keep the report well organized.",
+                "- Do not include information outside the supplied metadata.",
             ]
+
         )
 
         return "\n".join(prompt)
-    

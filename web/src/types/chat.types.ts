@@ -1,3 +1,6 @@
+import type {
+  RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
 /* =========================================================
    CHAT ROLES
 ========================================================= */
@@ -77,6 +80,8 @@ export interface RepositoryMessageData {
   progress: number;
 
   message?: string;
+
+  dashboard?: RepositoryDashboardResponse;
 }
 
 
@@ -105,11 +110,11 @@ export interface ChatMessage {
 
   originalQuestion?: string;
 
-  /* New */
-
   messageType?: ChatMessageType;
 
   repository?: RepositoryMessageData;
+
+  message_metadata?: MessageMetadata;
 }
 
 /* =========================================================
@@ -159,6 +164,44 @@ export interface ConversationMessage {
   sources?: ChatSource[] | null;
 
   created_at: string;
+
+  messageType?: ChatMessageType;
+
+  repository?: RepositoryMessageData;
+
+  message_metadata?: MessageMetadata;
+}
+
+export interface MessageMetadata {
+  answer_source?: string;
+
+  knowledge_type?: string;
+
+  repository_used?: boolean;
+
+  image_used?: boolean;
+
+  drive_used?: boolean;
+
+  web_used?: boolean;
+
+  repository?: {
+      id: string;
+
+      name: string;
+
+      url: string;
+
+      status: string;
+
+      source_type:
+          | "github"
+          | "gitlab"
+          | "bitbucket"
+          | "azure";
+  };
+
+  [key: string]: unknown;
 }
 
 
@@ -199,6 +242,8 @@ export interface ChatResponse {
   response_type: string;
 
   actions: string[];
+
+  message_metadata?: MessageMetadata;
 }
 
 /* =========================================================
@@ -240,8 +285,29 @@ export interface ChatStreamEventMap {
     response_type: string;
 
     actions: string[];
-  };
 
+    answer_source?: string;
+
+    knowledge_type?: string;
+
+    repository_used?: boolean;
+
+    repository?: {
+        id: string;
+
+        name: string;
+
+        url: string;
+
+        status: string;
+
+        source_type:
+            | "github"
+            | "gitlab"
+            | "bitbucket"
+            | "azure";
+    };
+  };
   done: {
     status: "completed";
   };

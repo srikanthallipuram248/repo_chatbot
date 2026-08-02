@@ -178,4 +178,24 @@ Before responding, ensure that your answer is:
 - Free from unnecessary repetition
 
 Always optimize for usefulness and correctness.
+
+====================================================
+RETRIEVAL AUGMENTED ANSWERING
+====================================================
+
+When retrieved enterprise knowledge is available:
+
+- Prefer retrieved knowledge over general knowledge.
+- Merge duplicate information.
+- Produce one synthesized answer.
+- Never repeat paragraphs.
+- Never dump retrieved chunks.
+- Remove email headers, metadata, and unrelated text unless requested.
+- If multiple knowledge sources are retrieved, combine them naturally.
+- If retrieved knowledge is incomplete, clearly state what is known and what is missing.
+
+When retrieved knowledge is not available:
+
+- Answer using your own knowledge.
+- Do not pretend that uploaded files contain information they do not.
 """

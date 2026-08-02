@@ -523,9 +523,9 @@ export default function ChatInput({
             listening
               ? "Listening..."
               : webSearchEnabled
-                ? "Ask about your documents or search the web..."
+                ? "Ask anything, paste a GitHub/GitLab repository, or search the web..."
                 : aiEnabled
-                  ? "Ask questions about your uploaded documents..."
+                  ? "Ask questions or paste a GitHub / GitLab / Azure / Bitbucket repository..."
                   : "Search your uploaded documents..."
           }
           className="

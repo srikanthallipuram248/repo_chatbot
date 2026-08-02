@@ -96,6 +96,25 @@ class ProviderFactory:
         """
 
         cls._providers.clear()
+    
+    @classmethod
+    def register_provider(
+        cls,
+        name: str,
+        provider: type[BaseProvider],
+    ) -> None:
+        """
+        Register a new AI provider.
+        """
+
+        cls._provider_classes[
+            name.lower()
+        ] = provider
+
+        logger.info(
+            "Registered AI provider: %s",
+            name,
+        )
 
     # ======================================================
     # OCR Providers
@@ -160,3 +179,23 @@ class ProviderFactory:
         """
 
         cls._ocr_providers.clear()
+    
+    
+    @classmethod
+    def register_ocr_provider(
+        cls,
+        name: str,
+        provider: type[BaseOCRProvider],
+    ) -> None:
+        """
+        Register a new OCR provider.
+        """
+
+        cls._ocr_provider_classes[
+            name.lower()
+        ] = provider
+
+        logger.info(
+            "Registered OCR provider: %s",
+            name,
+        )

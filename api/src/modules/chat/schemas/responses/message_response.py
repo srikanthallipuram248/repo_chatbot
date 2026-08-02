@@ -14,7 +14,7 @@ from src.modules.chat.enums.message_role import (
 
 class MessageResponse(BaseModel):
     """
-    Conversation message returned to the client.
+    Conversation message returned to frontend.
     """
 
     model_config = ConfigDict(
@@ -35,9 +35,15 @@ class MessageResponse(BaseModel):
 
     sources: list | dict | None = Field(
         default=None,
-        description="Supporting sources associated with the assistant response.",
+        description="Supporting sources.",
+    )
+
+    # NEW
+    message_metadata: dict | None = Field(
+        default=None,
+        description="Additional metadata for repository, image, document, etc.",
     )
 
     created_at: datetime = Field(
-        description="Message creation timestamp.",
+        description="Creation time.",
     )

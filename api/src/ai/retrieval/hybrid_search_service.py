@@ -36,7 +36,9 @@ class HybridSearchService:
 
     def __init__(self) -> None:
         self.embedding_service = EmbeddingService()
+        print("\nCreating QdrantService...")
         self.vector_store = QdrantService()
+        print("QdrantService created.")
         self.bm25_service = BM25Service()
 
         self.vector_weight = settings.ai.VECTOR_WEIGHT
@@ -50,6 +52,23 @@ class HybridSearchService:
         limit: int = 20,
         filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
+        """
+        Execute enterprise hybrid retrieval.
+
+        Supported filters:
+            document_ids
+            repository_id
+            drive_file_id
+            knowledge_type
+            file_type
+            extension
+            uploaded_by
+
+        Future:
+            sql_database_id
+            report_id
+            datasource_id
+        """
         """
         Execute hybrid retrieval using vector similarity and BM25.
         """
@@ -66,6 +85,17 @@ class HybridSearchService:
             limit=limit,
             filters=filters,
         )
+        
+        logger.info(
+            "Vector search returned %d candidates.",
+            len(vector_results),
+        )
+
+        if filters:
+            logger.info(
+                "Applied filters: %s",
+                filters,
+            )
 
         if not vector_results:
             logger.info("No vector search results found.")
@@ -97,6 +127,28 @@ class HybridSearchService:
         logger.info(
             "Hybrid search completed | returned=%d",
             min(limit, len(ranked_results)),
+        )
+        
+        knowledge_stats: dict[str, int] = {}
+
+        for item in ranked_results:
+
+            knowledge = item.get(
+                "knowledge_type",
+                "document",
+            )
+
+            knowledge_stats[knowledge] = (
+                knowledge_stats.get(
+                    knowledge,
+                    0,
+                )
+                + 1
+            )
+
+        logger.info(
+            "Knowledge distribution: %s",
+            knowledge_stats,
         )
 
         return ranked_results[:limit]
@@ -132,11 +184,18 @@ class HybridSearchService:
 
         candidate_limit = max(limit * 5, 50)
 
+        print("\n========== VECTOR SEARCH ==========")
+        print("Limit:", candidate_limit)
+        print("Filters:", filters)
+
         results = self.vector_store.search_vectors(
             embedding=embedding,
             limit=candidate_limit,
             filters=filters,
         )
+
+        print("Vector Results:", len(results))
+        print("===================================\n")
 
         logger.debug(
             "Vector search returned %d candidates.",
@@ -202,6 +261,16 @@ class HybridSearchService:
                 or ""
             ).lower()
 
+            knowledge_type = item.get(
+                "knowledge_type",
+                "document",
+            )
+
+            extension = (
+                item.get("extension")
+                or ""
+            ).lower()
+
             query_words = {
                 word.lower()
                 for word in query.split()
@@ -216,10 +285,39 @@ class HybridSearchService:
                 query_words.intersection(filename_words)
             )
 
+            # -----------------------------------------
+            # Filename bonus
+            # -----------------------------------------
+
             hybrid_score += min(
                 matches * 0.15,
                 0.45,
             )
+
+            # -----------------------------------------
+            # Image bonus
+            # -----------------------------------------
+
+            if knowledge_type == "image":
+
+                image_text = (
+                    item.get("image_summary")
+                    or item.get("ocr_text")
+                    or ""
+                ).lower()
+
+                if any(
+                    word.lower() in image_text
+                    for word in query.split()
+                ):
+                    hybrid_score += 0.20
+
+            # -----------------------------------------
+            # PDF bonus
+            # -----------------------------------------
+
+            if extension == "pdf":
+                hybrid_score += 0.02
 
             result = item.copy()
 

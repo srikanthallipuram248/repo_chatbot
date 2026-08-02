@@ -13,61 +13,80 @@ export interface RepositoryDetectionResult {
 }
 
 /**
- * Detect whether the user's message is a supported
- * repository URL.
+ * Detect repository URLs anywhere inside the user's message.
+ *
+ * Examples:
+ *
+ * ✅ https://github.com/user/repo
+ *
+ * ✅ Please analyze this repository
+ *    https://github.com/user/repo
+ *
+ * ✅ Explain this repo:
+ *    https://github.com/user/repo
+ *
+ * ✅ Can you review
+ *    https://github.com/user/repo
  */
 export function detectRepository(
   message: string
 ): RepositoryDetectionResult {
-  const text = message.trim();
 
-  if (!text) {
+  if (!message.trim()) {
     return {
       isRepository: false,
     };
   }
 
   const githubRegex =
-    /^https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?$/i;
+    /https?:\/\/github\.com\/[^/\s]+\/[^/\s]+\/?/i;
 
   const gitlabRegex =
-    /^https?:\/\/gitlab\.com\/[^/\s]+\/[^/\s]+\/?$/i;
+    /https?:\/\/gitlab\.com\/[^/\s]+\/[^/\s]+\/?/i;
 
   const bitbucketRegex =
-    /^https?:\/\/bitbucket\.org\/[^/\s]+\/[^/\s]+\/?$/i;
+    /https?:\/\/bitbucket\.org\/[^/\s]+\/[^/\s]+\/?/i;
 
   const azureRegex =
-    /^https?:\/\/dev\.azure\.com\/.+/i;
+    /https?:\/\/dev\.azure\.com\/[^\s]+/i;
 
-  if (githubRegex.test(text)) {
+  let match = message.match(githubRegex);
+
+  if (match) {
     return {
       isRepository: true,
       sourceType: "github",
-      repositoryUrl: text,
+      repositoryUrl: match[0],
     };
   }
 
-  if (gitlabRegex.test(text)) {
+  match = message.match(gitlabRegex);
+
+  if (match) {
     return {
       isRepository: true,
       sourceType: "gitlab",
-      repositoryUrl: text,
+      repositoryUrl: match[0],
     };
   }
 
-  if (bitbucketRegex.test(text)) {
+  match = message.match(bitbucketRegex);
+
+  if (match) {
     return {
       isRepository: true,
       sourceType: "bitbucket",
-      repositoryUrl: text,
+      repositoryUrl: match[0],
     };
   }
 
-  if (azureRegex.test(text)) {
+  match = message.match(azureRegex);
+
+  if (match) {
     return {
       isRepository: true,
       sourceType: "azure",
-      repositoryUrl: text,
+      repositoryUrl: match[0],
     };
   }
 
@@ -77,7 +96,8 @@ export function detectRepository(
 }
 
 /**
- * Returns true if the supplied text is a repository URL.
+ * Returns true if the message contains
+ * a supported repository URL.
  */
 export function isRepositoryUrl(
   message: string
@@ -86,10 +106,19 @@ export function isRepositoryUrl(
 }
 
 /**
- * Returns the repository source if available.
+ * Returns repository source.
  */
 export function getRepositorySource(
   message: string
 ): RepositorySourceType | undefined {
   return detectRepository(message).sourceType;
+}
+
+/**
+ * Returns only the repository URL.
+ */
+export function getRepositoryUrl(
+  message: string
+): string | undefined {
+  return detectRepository(message).repositoryUrl;
 }

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any
 
 from src.modules.repositories.parser.models.parsed_import import (
     ParsedImport,
@@ -14,14 +13,24 @@ from src.modules.repositories.parser.models.parsed_module import (
 
 @dataclass(slots=True)
 class DependencyAnalysis:
-    """
-    Repository dependency analysis result.
-    """
 
     modules: int
+
     internal_imports: int
+
     external_imports: int
+
     dependency_graph: dict[str, list[str]]
+
+    reverse_dependency_graph: dict[str, list[str]]
+
+    circular_dependencies: list[list[str]]
+
+    most_connected_modules: list[str]
+
+    leaf_modules: list[str]
+
+    isolated_modules: list[str]
 
 
 class DependencyAnalyzer:
@@ -42,6 +51,10 @@ class DependencyAnalyzer:
 
         internal_imports = 0
         external_imports = 0
+
+        # -------------------------------------------------
+        # Build dependency graph
+        # -------------------------------------------------
 
         for module in parsed_modules:
 
@@ -66,11 +79,128 @@ class DependencyAnalyzer:
                 else:
                     external_imports += 1
 
+        # -------------------------------------------------
+        # Reverse dependency graph
+        # -------------------------------------------------
+
+        reverse_graph: dict[str, list[str]] = defaultdict(list)
+
+        for module, dependencies in graph.items():
+
+            for dependency in dependencies:
+                reverse_graph[dependency].append(module)
+
+        # -------------------------------------------------
+        # Most connected modules
+        # -------------------------------------------------
+
+        connectivity: dict[str, int] = {}
+
+        for module in graph:
+
+            connectivity[module] = (
+                len(graph[module])
+                + len(reverse_graph.get(module, []))
+            )
+
+        most_connected_modules = sorted(
+            connectivity,
+            key=connectivity.get,
+            reverse=True,
+        )[:10]
+
+        # -------------------------------------------------
+        # Leaf modules
+        # -------------------------------------------------
+
+        leaf_modules = sorted(
+            [
+                module
+                for module, dependencies in graph.items()
+                if len(dependencies) == 0
+            ]
+        )
+
+        # -------------------------------------------------
+        # Isolated modules
+        # -------------------------------------------------
+
+        isolated_modules = sorted(
+            [
+                module
+                for module in graph
+                if (
+                    len(graph[module]) == 0
+                    and len(reverse_graph.get(module, [])) == 0
+                )
+            ]
+        )
+
+        # -------------------------------------------------
+        # Circular dependency detection
+        # -------------------------------------------------
+
+        circular_dependencies: list[list[str]] = []
+
+        def dfs(
+            node: str,
+            visited: set[str],
+            stack: list[str],
+        ) -> None:
+
+            visited.add(node)
+            stack.append(node)
+
+            for dependency in graph.get(node, []):
+
+                if dependency not in graph:
+                    continue
+
+                if dependency not in visited:
+
+                    dfs(
+                        dependency,
+                        visited,
+                        stack,
+                    )
+
+                elif dependency in stack:
+
+                    cycle = stack[
+                        stack.index(dependency):
+                    ] + [dependency]
+
+                    if cycle not in circular_dependencies:
+                        circular_dependencies.append(cycle)
+
+            stack.pop()
+
+        visited: set[str] = set()
+
+        for module in graph:
+
+            if module not in visited:
+
+                dfs(
+                    module,
+                    visited,
+                    [],
+                )
+
+        # -------------------------------------------------
+        # Return analysis
+        # -------------------------------------------------
+
         return DependencyAnalysis(
             modules=len(parsed_modules),
             internal_imports=internal_imports,
             external_imports=external_imports,
             dependency_graph=dict(graph),
+            reverse_dependency_graph=dict(reverse_graph),
+            circular_dependencies=circular_dependencies,
+            most_connected_modules=most_connected_modules,
+            leaf_modules=leaf_modules,
+            isolated_modules=isolated_modules,
         )
 
     @staticmethod

@@ -14,6 +14,12 @@ export default function Chat() {
     /* Messages */
     messages,
 
+    selectedRepositoryDashboard,
+
+    openRepositoryDashboard,
+
+    closeRepositoryDashboard,
+
     /* Attachments */
     attachments,
 
@@ -119,6 +125,18 @@ export default function Chat() {
           isLoadingMessages={isLoadingMessages}
           isSending={isSending}
           error={error}
+
+          selectedRepositoryDashboard={
+              selectedRepositoryDashboard
+          }
+
+          onOpenRepositoryDashboard={
+              openRepositoryDashboard
+          }
+
+          onCloseRepositoryDashboard={
+              closeRepositoryDashboard
+          }
 
           webSearchEnabled={webSearchEnabled}
           onWebSearchChange={setWebSearchEnabled}

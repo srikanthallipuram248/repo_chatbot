@@ -8,6 +8,9 @@ from src.modules.repositories.parser.models.parsed_api import (
 
 
 class FastAPIParser:
+    """
+    Parse FastAPI endpoints into ParsedAPI models.
+    """
 
     METHODS = frozenset(
         {
@@ -45,7 +48,7 @@ class FastAPIParser:
                 source,
             )
 
-            if api:
+            if api is not None:
                 apis.append(api)
 
         return apis
@@ -86,6 +89,26 @@ class FastAPIParser:
                     source,
                     node,
                 ),
+                metadata={
+                    "router": self._extract_router(
+                        decorator,
+                    ),
+                    "summary": self._extract_keyword(
+                        decorator,
+                        "summary",
+                    ),
+                    "response_model": self._extract_keyword(
+                        decorator,
+                        "response_model",
+                    ),
+                    "operation_id": self._extract_keyword(
+                        decorator,
+                        "operation_id",
+                    ),
+                    "tags": self._extract_tags(
+                        decorator,
+                    ),
+                },
             )
 
         return None
@@ -100,10 +123,78 @@ class FastAPIParser:
 
         arg = decorator.args[0]
 
-        if isinstance(
-            arg,
-            ast.Constant,
-        ):
+        if isinstance(arg, ast.Constant):
             return str(arg.value)
 
         return ""
+
+    @staticmethod
+    def _extract_router(
+        decorator: ast.Call,
+    ) -> str | None:
+
+        if isinstance(
+            decorator.func,
+            ast.Attribute,
+        ):
+
+            if isinstance(
+                decorator.func.value,
+                ast.Name,
+            ):
+                return decorator.func.value.id
+
+        return None
+
+    @staticmethod
+    def _extract_keyword(
+        decorator: ast.Call,
+        name: str,
+    ) -> str | None:
+
+        for keyword in decorator.keywords:
+
+            if keyword.arg != name:
+                continue
+
+            if isinstance(
+                keyword.value,
+                ast.Constant,
+            ):
+                return str(keyword.value.value)
+
+        return None
+
+    @staticmethod
+    def _extract_tags(
+        decorator: ast.Call,
+    ) -> str | None:
+
+        for keyword in decorator.keywords:
+
+            if keyword.arg != "tags":
+                continue
+
+            if isinstance(
+                keyword.value,
+                (
+                    ast.List,
+                    ast.Tuple,
+                ),
+            ):
+
+                values = []
+
+                for item in keyword.value.elts:
+
+                    if isinstance(
+                        item,
+                        ast.Constant,
+                    ):
+                        values.append(
+                            str(item.value)
+                        )
+
+                return ", ".join(values)
+
+        return None

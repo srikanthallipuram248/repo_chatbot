@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.modules.repositories.models.repository_file_model import RepositoryFileModel
+from src.core.logging import get_logger
+from src.modules.repositories.models.repository_file_model import (
+    RepositoryFileModel,
+)
 from src.modules.repositories.parser.models.parsed_module import (
     ParsedModule,
 )
+
+logger = get_logger(__name__)
 
 
 @dataclass(slots=True)
@@ -16,18 +22,31 @@ class HealthAnalysis:
     """
 
     health_score: int
+
     documentation_files: int
     documentation_coverage: float
+
     todo_count: int
     large_files: int
     empty_files: int
+
     source_files: int
     documented_source_files: int
+
+    config_files: int
+
+    has_readme: bool
+    has_license: bool
+    has_ci: bool
+
+    hidden_files: int
 
 
 class HealthAnalyzer:
     """
     Analyze repository health metrics.
+
+    Performs deterministic repository health analysis.
     """
 
     TODO_KEYWORDS = (
@@ -57,6 +76,17 @@ class HealthAnalyzer:
         ".kt",
     }
 
+    CONFIG_EXTENSIONS = {
+        ".json",
+        ".yaml",
+        ".yml",
+        ".toml",
+        ".ini",
+        ".cfg",
+        ".xml",
+        ".properties",
+    }
+
     LARGE_FILE_LINES = 500
 
     def analyze(
@@ -65,6 +95,8 @@ class HealthAnalyzer:
         scanned_files: list[RepositoryFileModel],
         parsed_modules: list[ParsedModule],
     ) -> HealthAnalysis:
+
+        started = time.perf_counter()
 
         root = Path(repository_path)
 
@@ -76,6 +108,13 @@ class HealthAnalyzer:
         source_files = 0
         documented_source_files = 0
 
+        config_files = 0
+        hidden_files = 0
+
+        has_readme = False
+        has_license = False
+        has_ci = False
+
         documented_modules = {
             module.file_path
             for module in parsed_modules
@@ -86,36 +125,69 @@ class HealthAnalyzer:
 
             file_path = root / repository_file.path
 
-            if file_path.suffix.lower() in self.DOCUMENTATION_EXTENSIONS:
+            file_name = file_path.name.lower()
+
+            suffix = file_path.suffix.lower()
+
+            if suffix in self.DOCUMENTATION_EXTENSIONS:
                 documentation_files += 1
 
-            if file_path.suffix.lower() in self.SOURCE_EXTENSIONS:
+            if suffix in self.CONFIG_EXTENSIONS:
+                config_files += 1
+
+            if suffix in self.SOURCE_EXTENSIONS:
+
                 source_files += 1
 
                 if repository_file.path in documented_modules:
                     documented_source_files += 1
 
+            if file_name.startswith("."):
+                hidden_files += 1
+
+            if file_name in {
+                "readme",
+                "readme.md",
+                "readme.rst",
+            }:
+                has_readme = True
+
+            if file_name.startswith("license"):
+                has_license = True
+
+            if (
+                ".github/workflows"
+                in repository_file.path.replace("\\", "/").lower()
+            ):
+                has_ci = True
+
             if not file_path.exists():
                 continue
 
             try:
+
                 content = file_path.read_text(
                     encoding="utf-8",
                     errors="ignore",
                 )
+
             except OSError:
                 continue
 
             if not content.strip():
                 empty_files += 1
 
-            line_count = len(content.splitlines())
+            line_count = len(
+                content.splitlines()
+            )
 
             if line_count > self.LARGE_FILE_LINES:
                 large_files += 1
 
+            upper = content.upper()
+
             for keyword in self.TODO_KEYWORDS:
-                todo_count += content.count(keyword)
+                todo_count += upper.count(keyword)
 
         documentation_coverage = (
             round(
@@ -135,6 +207,20 @@ class HealthAnalyzer:
             documentation_coverage=documentation_coverage,
         )
 
+        logger.info(
+            (
+                "Health analysis completed | "
+                "score=%d "
+                "todos=%d "
+                "coverage=%.2f%% "
+                "time=%.2f ms"
+            ),
+            health_score,
+            todo_count,
+            documentation_coverage,
+            (time.perf_counter() - started) * 1000,
+        )
+
         return HealthAnalysis(
             health_score=health_score,
             documentation_files=documentation_files,
@@ -144,6 +230,11 @@ class HealthAnalyzer:
             empty_files=empty_files,
             source_files=source_files,
             documented_source_files=documented_source_files,
+            config_files=config_files,
+            has_readme=has_readme,
+            has_license=has_license,
+            has_ci=has_ci,
+            hidden_files=hidden_files,
         )
 
     @staticmethod
@@ -158,9 +249,7 @@ class HealthAnalyzer:
         score = 100
 
         score -= min(todo_count, 20)
-
         score -= min(empty_files * 2, 10)
-
         score -= min(large_files * 3, 15)
 
         if documentation_coverage < 25:

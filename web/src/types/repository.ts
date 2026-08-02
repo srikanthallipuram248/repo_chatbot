@@ -43,23 +43,50 @@ export interface HealthMetrics {
 
 export interface ArchitectureNode {
     id: string;
+
     name: string;
-    type: string;
+
+    type:
+        | "framework"
+        | "service"
+        | "database"
+        | "module"
+        | "technology"
+        | "library"
+        | "other";
+
     parentId?: string;
 }
 
 export interface RecentFile {
     path: string;
+
     language: string;
+
     lastModified: string;
+
     size?: number;
+
+    commitId?: string;
+
+    author?: string;
 }
 
 export interface QuickAction {
     id: string;
+
     title: string;
+
     prompt: string;
-    icon?: string;
+
+    type:
+        | "search"
+        | "api"
+        | "architecture"
+        | "database"
+        | "security"
+        | "report"
+        | "custom";
 }
 
 export interface RepositoryAnalysisData {
@@ -78,4 +105,10 @@ export interface RepositoryAnalysisData {
     recentFiles: RecentFile[];
 
     quickActions: QuickAction[];
+
+    createdAt?: string;
+
+    indexedAt?: string;
+
+    totalSize?: number;
 }

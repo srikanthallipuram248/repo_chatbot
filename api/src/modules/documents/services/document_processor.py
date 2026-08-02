@@ -30,8 +30,9 @@ READY
 from __future__ import annotations
 
 import logging
-
+from pathlib import Path
 from sqlalchemy.orm import Session
+from typing import Any
 
 from src.modules.documents.enums.document_status import (
     DocumentStatus,
@@ -71,6 +72,9 @@ class DocumentProcessor:
 
         self.extractor = TextExtractor()
 
+        # Future Vision Service
+        # self.vision_service = VisionService()
+        
         self.cleaner = TextCleaner()
 
         self.chunker = ChunkingService()
@@ -115,12 +119,52 @@ class DocumentProcessor:
             self.repository.update(document)
 
             # =====================================================
-            # Extract Text
+            # Extract Knowledge
             # =====================================================
 
-            raw_text = self.extractor.extract(
-                document.file_path
-            )
+            knowledge_metadata: dict[str, Any] = {}
+
+            if self._is_image(document.file_path):
+
+                logger.info(
+                    "Image detected. Extracting knowledge..."
+                )
+
+                image_info = self.extractor.extract_image_information(
+                    Path(document.file_path)
+                )
+
+                raw_text = image_info.get(
+                    "ocr_text",
+                    "",
+                )
+
+                knowledge_metadata = {
+                    "knowledge_type": "image",
+                    "ocr_text": raw_text,
+                    "image_summary": image_info.get(
+                        "image_summary",
+                        "",
+                    ),
+                    "caption": image_info.get(
+                        "caption",
+                        "",
+                    ),
+                    "objects": image_info.get(
+                        "objects",
+                        [],
+                    ),
+                }
+
+            else:
+
+                raw_text = self.extractor.extract(
+                    document.file_path
+                )
+
+                knowledge_metadata = {
+                    "knowledge_type": "document",
+                }
 
             # =====================================================
             # Clean Text
@@ -178,9 +222,22 @@ class DocumentProcessor:
             # =====================================================
 
             document.extracted_text = cleaned_text
+            
+            document.knowledge_type = knowledge_metadata.get(
+                "knowledge_type",
+                "document",
+            )
 
             logger.info(
-                "Extracted %d characters",
+                "Knowledge Type : %s",
+                knowledge_metadata.get(
+                    "knowledge_type",
+                    "document",
+                ),
+            )
+
+            logger.info(
+                "Extracted Characters : %d",
                 len(cleaned_text),
             )
 
@@ -194,18 +251,26 @@ class DocumentProcessor:
             # =====================================================
             # Index Document
             # =====================================================
-            logger.info(
-                "Starting vector indexing..."
-            )
+            logger.info("Starting vector indexing...")
+
+            print("\n==============================")
+            print("DOCUMENT PROCESSOR")
+            print("Document ID:", document.id)
+            print("Chunks:", len(chunks))
+            print("Calling IndexDocument()")
+            print("==============================")
 
             await self.indexer.index_document(
                 document=document,
                 chunks=chunks,
+                metadata=knowledge_metadata,
             )
 
-            logger.info(
-                "Vector indexing completed."
-            )
+            print("\n==============================")
+            print("IndexDocument() Finished")
+            print("==============================")
+
+            logger.info("Vector indexing completed.")
 
             # =====================================================
             # Mark Ready
@@ -228,7 +293,17 @@ class DocumentProcessor:
             logger.info("DOCUMENT PIPELINE COMPLETED")
             logger.info("Document ID : %s", document.id)
             logger.info("Status      : READY")
-            logger.info("Chunks      : %d", document.total_chunks)
+            logger.info(
+                "Knowledge   : %s",
+                knowledge_metadata.get(
+                    "knowledge_type",
+                ),
+            )
+
+            logger.info(
+                "Chunks      : %d",
+                document.total_chunks,
+            )
             logger.info("=" * 80)
 
         except Exception as exc:
@@ -259,3 +334,37 @@ class DocumentProcessor:
                 )
 
             raise
+    
+    def _is_image(
+        self,
+        file_path: str,
+    ) -> bool:
+
+        image_extensions = {
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".bmp",
+            ".gif",
+            ".webp",
+            ".tiff",
+        }
+
+        return (
+            Path(file_path)
+            .suffix
+            .lower()
+            in image_extensions
+        )
+
+
+    def _is_pdf(
+        self,
+        file_path: str,
+    ) -> bool:
+
+        return (
+            Path(file_path)
+            .suffix.lower()
+            == ".pdf"
+        )

@@ -1,76 +1,114 @@
 import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 
 import {
-    Box,
-    Chip,
-    Paper,
-    Stack,
-    Typography,
+  Box,
+  Chip,
+  Paper,
+  Stack,
+  Typography,
 } from "@mui/material";
 
-import { DirectorySummary } from "../../../types/repository";
+import type {
+  DirectorySummary,
+} from "@/types/repository";
 
-interface Props {
-    directories: DirectorySummary[];
+interface DirectoryCardProps {
+  directories?: DirectorySummary[];
 }
 
 export default function DirectoryCard({
-    directories,
-}: Props) {
-    return (
-        <Paper
-            elevation={0}
-            sx={{
-                p: 3,
-                borderRadius: 3,
-                border: "1px solid",
-                borderColor: "divider",
-                height: "100%",
-            }}
+  directories = [],
+}: DirectoryCardProps) {
+
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: 3,
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+        height: "100%",
+      }}
+    >
+      <Typography
+        variant="h6"
+        fontWeight={600}
+        mb={3}
+      >
+        Top Directories
+      </Typography>
+
+      {directories.length === 0 ? (
+        <Typography
+          variant="body2"
+          color="text.secondary"
         >
-            <Typography
-                variant="h6"
-                fontWeight={600}
-                mb={3}
+          No directory information available.
+        </Typography>
+      ) : (
+        <Stack spacing={2}>
+          {directories.map((directory, index) => (
+            <Box
+              key={
+                directory.path ??
+                `directory-${index}`
+              }
+              sx={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
             >
-                Top Directories
-            </Typography>
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{
+                  alignItems: "center",
+                  minWidth: 0,
+                  flex: 1,
+                }}
+              >
+                <FolderOutlinedIcon
+                  color="primary"
+                  fontSize="small"
+                />
 
-            <Stack spacing={2}>
+                <Box
+                  sx={{
+                    minWidth: 0,
+                  }}
+                >
+                  <Typography
+                    variant="body2"
+                    fontWeight={600}
+                    noWrap
+                  >
+                    {directory.path || "Unknown"}
+                  </Typography>
 
-                {directories.map((directory) => (
-
-                    <Box
-                        key={directory.path}
-                        display="flex"
-                        justifyContent="space-between"
-                        alignItems="center"
+                  {directory.linesOfCode !== undefined && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
                     >
-                        <Stack
-                            direction="row"
-                            spacing={1}
-                            alignItems="center"
-                        >
-                            <FolderOutlinedIcon
-                                color="primary"
-                                fontSize="small"
-                            />
+                      {directory.linesOfCode.toLocaleString()} LOC
+                    </Typography>
+                  )}
+                </Box>
+              </Stack>
 
-                            <Typography variant="body2">
-                                {directory.path}
-                            </Typography>
-                        </Stack>
-
-                        <Chip
-                            label={`${directory.fileCount.toLocaleString()} files`}
-                            size="small"
-                            variant="outlined"
-                        />
-                    </Box>
-
-                ))}
-
-            </Stack>
-        </Paper>
-    );
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`${(
+                  directory.fileCount ?? 0
+                ).toLocaleString()} files`}
+              />
+            </Box>
+          ))}
+        </Stack>
+      )}
+    </Paper>
+  );
 }

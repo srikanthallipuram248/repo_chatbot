@@ -19,6 +19,7 @@ import GoogleDrivePage from "../pages/dashboard/GoogleDrivePage";
 // import MongoDatabase from "../pages/dashboard/connections/MongoDatabase";
 // import Website from "../pages/dashboard/connections/Website";
 // import SharePoint from "../pages/dashboard/connections/SharePoint";
+import RepositoryPage from "@/pages/dashboard/RepositoryPage";
 
 export default function AppRoutes() {
   return (
@@ -40,6 +41,7 @@ export default function AppRoutes() {
           <Route path="/chat" element={<Chat />} />
           <Route path="/analytics" element={<Analytics />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/repositories/:repositoryId" element={<RepositoryPage />} />
 
           {/* Connections */}
           <Route path="/connections">

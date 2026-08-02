@@ -182,6 +182,12 @@ class AISettings(BaseConfig):
 
     MIN_DOCUMENT_RELEVANCE: float = 0.0
 
+    # Number of candidates retrieved before reranking
+    RETRIEVAL_MULTIPLIER: int = 5
+
+    # Minimum number of chunks to retrieve
+    MIN_RETRIEVAL: int = 25
+
     # ======================================================
     # Context Builder
     # ======================================================

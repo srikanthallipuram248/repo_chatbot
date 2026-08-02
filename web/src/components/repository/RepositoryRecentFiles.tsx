@@ -2,101 +2,91 @@ import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 
 import {
-    Box,
-    Chip,
-    Divider,
-    List,
-    ListItemButton,
-    ListItemIcon,
-    ListItemText,
-    Paper,
-    Typography,
+  Box,
+  Chip,
+  Divider,
+  List,
+  ListItemButton,
+  ListItemIcon,
+  ListItemText,
+  Paper,
+  Typography,
 } from "@mui/material";
 
-const files = [
-    {
-        name: "document_service.py",
-        type: "Python",
-        updated: "2 min ago",
-    },
-    {
-        name: "repository_service.py",
-        type: "Python",
-        updated: "8 min ago",
-    },
-    {
-        name: "chat_router.py",
-        type: "Python",
-        updated: "15 min ago",
-    },
-    {
-        name: "RepositoryAnalysis.tsx",
-        type: "React",
-        updated: "18 min ago",
-    },
-    {
-        name: "RepositoryStats.tsx",
-        type: "React",
-        updated: "21 min ago",
-    },
-];
+import type {
+  RecentFile,
+} from "@/types/repository";
 
-export default function RepositoryRecentFiles() {
-    return (
-        <Paper
-            elevation={0}
-            sx={{
-                p: 3,
-                borderRadius: 3,
-                border: "1px solid",
-                borderColor: "divider",
-            }}
+interface RepositoryRecentFilesProps {
+  files: RecentFile[];
+}
+
+export default function RepositoryRecentFiles({
+  files,
+}: RepositoryRecentFilesProps) {
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: 3,
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+      }}
+    >
+      <Typography
+        variant="h6"
+        fontWeight={600}
+        mb={2}
+      >
+        Recent Files
+      </Typography>
+
+      {files.length === 0 ? (
+        <Typography
+          variant="body2"
+          color="text.secondary"
         >
-            <Typography
-                variant="h6"
-                fontWeight={600}
-                mb={2}
-            >
-                Recent Files
-            </Typography>
+          No recent files available.
+        </Typography>
+      ) : (
+        <List disablePadding>
+          {files.map((file, index) => (
+            <Box key={file.path}>
+              <ListItemButton>
 
-            <List disablePadding>
+                <ListItemIcon>
+                  <DescriptionOutlinedIcon color="primary" />
+                </ListItemIcon>
 
-                {files.map((file, index) => (
+                <ListItemText
+                  primary={file.path}
+                  secondary={
+                    file.size
+                      ? `${file.lastModified} • ${(
+                          file.size / 1024
+                        ).toFixed(1)} KB`
+                      : file.lastModified
+                  }
+                />
 
-                    <Box key={file.name}>
+                <Chip
+                  label={file.language}
+                  size="small"
+                  sx={{ mr: 2 }}
+                />
 
-                        <ListItemButton>
+                <ChevronRightIcon />
 
-                            <ListItemIcon>
-                                <DescriptionOutlinedIcon color="primary" />
-                            </ListItemIcon>
+              </ListItemButton>
 
-                            <ListItemText
-                                primary={file.name}
-                                secondary={file.updated}
-                            />
-
-                            <Chip
-                                label={file.type}
-                                size="small"
-                                sx={{ mr: 2 }}
-                            />
-
-                            <ChevronRightIcon />
-
-                        </ListItemButton>
-
-                        {index !== files.length - 1 && (
-                            <Divider />
-                        )}
-
-                    </Box>
-
-                ))}
-
-            </List>
-
-        </Paper>
-    );
+              {index !== files.length - 1 && (
+                <Divider />
+              )}
+            </Box>
+          ))}
+        </List>
+      )}
+    </Paper>
+  );
 }

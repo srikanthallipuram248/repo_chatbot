@@ -1,21 +1,46 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
+from uuid import UUID
 
 
-@dataclass
+@dataclass(slots=True)
 class CodeChunk:
+    """
+    Repository code chunk.
 
-    id: str
+    Represents a single searchable unit that will be embedded
+    and indexed into the vector database.
+    """
 
-    repository_id: str
+    # =====================================================
+    # Identity
+    # =====================================================
+
+    id: UUID
+
+    repository_id: UUID
+
+    # =====================================================
+    # Source Information
+    # =====================================================
 
     file_path: str
 
     language: str
 
+    # =====================================================
+    # Chunk Information
+    # =====================================================
+
     chunk_type: str
-
     title: str
-
     content: str
 
-    metadata: dict = field(default_factory=dict)
+    # =====================================================
+    # Metadata
+    # =====================================================
+
+    metadata: dict[str, object] = field(
+        default_factory=dict,
+    )

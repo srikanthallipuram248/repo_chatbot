@@ -20,6 +20,9 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+import tempfile
+
+import cv2
 from typing import Callable
 
 import fitz
@@ -117,6 +120,36 @@ class TextExtractor:
             )
 
             raise
+    
+    # =============================
+    # Image
+    # ============================
+    def _ocr_image_array(
+        self,
+        image,
+    ) -> str:
+        """
+        Perform OCR on an OpenCV image array.
+        """
+
+        with tempfile.NamedTemporaryFile(
+            suffix=".png",
+            delete=False,
+        ) as temp_file:
+
+            cv2.imwrite(
+                temp_file.name,
+                image,
+            )
+
+            ocr_result = self.ocr_service.extract_text(
+                temp_file.name
+            )
+
+        if not ocr_result.success:
+            return ""
+
+        return ocr_result.text
 
     # ======================================================
     # PDF
@@ -170,12 +203,12 @@ class TextExtractor:
 
         for image in images:
 
-            ocr_result = self.ocr_service.extract_text(
+            text = self._ocr_image_array(
                 image
             )
 
-            if ocr_result.has_text:
-                ocr_pages.append(ocr_result.text)
+            if text:
+                ocr_pages.append(text)
             else:
                 logger.warning(
                     "OCR returned no text for PDF page."
@@ -241,4 +274,37 @@ class TextExtractor:
 
             return ""
 
-        return ocr_result.text
+        logger.info(
+            "Extracted %d characters from image.",
+            len(ocr_result.text),
+        )
+
+        return ocr_result.text.strip()
+
+    def extract_image_information(
+        self,
+        file_path: Path,
+    ) -> dict:
+        """
+        Extract information from an uploaded image.
+
+        Currently returns OCR text.
+
+        Later this method will also return:
+
+        - Image caption
+        - Objects
+        - Scene description
+        - Visual embeddings
+        """
+
+        text = self._extract_image(
+            file_path
+        )
+
+        return {
+            "ocr_text": text,
+            "caption": "",
+            "objects": [],
+            "image_summary": "",
+        }

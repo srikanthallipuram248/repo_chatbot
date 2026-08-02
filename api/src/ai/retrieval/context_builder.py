@@ -16,8 +16,9 @@ class ContextBuilder:
     - Build source metadata
     """
 
-    DEFAULT_MAX_CONTEXT_CHARS = 12_000
+    DEFAULT_MAX_CONTEXT_CHARS = 20_000
     MIN_CHUNK_LENGTH = 30
+    MAX_CHUNK_SIZE = 4000
 
     def build(
         self,
@@ -31,6 +32,17 @@ class ContextBuilder:
 
         if not documents:
             return self._empty_result()
+
+        documents = sorted(
+            documents,
+            key=lambda item: (
+                item.get("reranker_score")
+                or item.get("hybrid_score")
+                or item.get("vector_score")
+                or 0.0
+            ),
+            reverse=True,
+        )
 
         max_chars = (
             max_context_chars
@@ -60,7 +72,30 @@ class ContextBuilder:
             if current_size + len(cleaned_text) > max_chars:
                 break
 
-            context_parts.append(cleaned_text)
+            knowledge_type = document.get(
+                "knowledge_type",
+                "document",
+            )
+
+            filename = (
+                document.get("filename")
+                or "Unknown"
+            )
+
+            page = document.get("page_number")
+
+            header = (
+                f"[{knowledge_type.upper()}]\n"
+                f"File: {filename}"
+            )
+
+            if page:
+                header += f"\nPage: {page}"
+
+            context_parts.append(
+                f"{header}\n\n{cleaned_text}"
+            )
+            
             current_size += len(cleaned_text)
 
             source = self._build_source(
@@ -74,7 +109,14 @@ class ContextBuilder:
         return {
             "context": "\n\n".join(context_parts),
             "sources": sources,
+            "statistics": {
+                "chunks": len(context_parts),
+                "sources": len(sources),
+                "characters": current_size,
+            },
         }
+
+        This
 
     def _prepare_chunk(
         self,
@@ -94,17 +136,43 @@ class ContextBuilder:
 
         seen_chunks.add(chunk_id)
 
-        text = self._clean_text(
-            document.get("text") or ""
+        knowledge_type = document.get(
+            "knowledge_type",
+            "document",
         )
+
+        if knowledge_type == "image":
+
+            text = (
+                document.get("image_summary")
+                or document.get("caption")
+                or document.get("ocr_text")
+                or document.get("text")
+                or ""
+            )
+
+        else:
+
+            text = (
+                document.get("text")
+                or ""
+            )
+
+        text = self._clean_text(text)
+        
+
+        if len(text) > self.MAX_CHUNK_SIZE:
+            text = text[:self.MAX_CHUNK_SIZE]
 
         if len(text) < self.MIN_CHUNK_LENGTH:
             return None
 
-        if text in seen_texts:
+        normalized = text.lower()
+
+        if normalized in seen_texts:
             return None
 
-        seen_texts.add(text)
+        seen_texts.add(normalized)
 
         return text
 
@@ -113,69 +181,124 @@ class ContextBuilder:
         document: dict[str, Any],
         seen_documents: set[Any],
     ) -> dict[str, Any] | None:
-            """
-            Build source metadata.
-            """
+        """
+        Build source metadata.
+        """
 
-            document_id = document.get("document_id")
-            repository_id = document.get("repository_id")
+        document_id = document.get("document_id")
+        repository_id = document.get("repository_id")
 
-            # Prevent duplicate document sources.
-            # For repository search, document_id is usually None,
-            # so fall back to repository_id + filename.
-            unique_key = (
-                document_id
-                if document_id is not None
-                else (
-                    str(repository_id),
-                    document.get("filename"),
-                )
+        unique_key = (
+            document_id
+            if document_id is not None
+            else (
+                str(repository_id),
+                document.get("filename"),
             )
+        )
 
-            if unique_key in seen_documents:
-                return None
+        if unique_key in seen_documents:
+            return None
 
-            seen_documents.add(unique_key)
+        seen_documents.add(unique_key)
 
-            return {
-                "document_id": document_id,
+        return {
+            # -------------------------------------------------
+            # IDs
+            # -------------------------------------------------
+            "document_id": document_id,
 
-                "repository_id": (
-                    str(document.get("repository_id"))
-                    if document.get("repository_id")
-                    else None
-                ),
+            "repository_id": (
+                str(repository_id)
+                if repository_id
+                else None
+            ),
 
-                "chunk_id": (
-                    str(document.get("chunk_id"))
-                    if document.get("chunk_id")
-                    else None
-                ),
+            "drive_file_id": document.get(
+                "drive_file_id"
+            ),
 
-                "filename": (
-                    document.get("filename")
-                    or document.get("title")
-                ),
+            "chunk_id": (
+                str(document.get("chunk_id"))
+                if document.get("chunk_id")
+                else None
+            ),
 
-                "title": document.get("title"),
+            "chunk_index": document.get(
+                "chunk_index"
+            ),
 
-                "page_number": document.get("page_number"),
+            # -------------------------------------------------
+            # File Information
+            # -------------------------------------------------
+            "filename": (
+                document.get("filename")
+                or document.get("title")
+            ),
 
-                "score": document.get(
-                    "reranker_score",
-                    document.get("hybrid_score"),
-                ),
+            "title": document.get("title"),
 
-                "reranker_score": document.get("reranker_score"),
+            "file_type": document.get(
+                "file_type"
+            ),
 
-                "hybrid_score": document.get("hybrid_score"),
+            "extension": document.get(
+                "extension"
+            ),
 
-                "vector_score": document.get("vector_score"),
+            "knowledge_type": document.get(
+                "knowledge_type",
+                "document",
+            ),
 
-                "bm25_score": document.get("bm25_score"),
+            # -------------------------------------------------
+            # Location
+            # -------------------------------------------------
+            "page_number": document.get(
+                "page_number"
+            ),
 
-                "chunk_index": document.get("chunk_index"),
-            }
+            # -------------------------------------------------
+            # Scores
+            # -------------------------------------------------
+            "score": (
+                document.get("reranker_score")
+                or document.get("hybrid_score")
+                or document.get("vector_score")
+                or 0.0
+            ),
+
+            "reranker_score": document.get(
+                "reranker_score"
+            ),
+
+            "hybrid_score": document.get(
+                "hybrid_score"
+            ),
+
+            "vector_score": document.get(
+                "vector_score"
+            ),
+
+            "bm25_score": document.get(
+                "bm25_score"
+            ),
+
+            # -------------------------------------------------
+            # Future Fields
+            # -------------------------------------------------
+            "image_summary": document.get(
+                "image_summary"
+            ),
+
+            "caption": document.get(
+                "caption"
+            ),
+
+            "ocr_text": document.get(
+                "ocr_text"
+            ),
+        }
     
     @staticmethod
     def _clean_text(

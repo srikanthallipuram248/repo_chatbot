@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -23,6 +24,10 @@ DOCUMENT_ID = "document_id"
 WORKSPACE_ID = "workspace_id"
 UPLOADED_BY = "uploaded_by"
 REPOSITORY_ID = "repository_id"
+KNOWLEDGE_TYPE = "knowledge_type"
+FILE_TYPE = "file_type"
+EXTENSION = "extension"
+DRIVE_FILE_ID = "drive_file_id"
 
 
 class QdrantService:
@@ -42,10 +47,17 @@ class QdrantService:
     • Metadata filtering
     • Document deletion
     """
+    
+    
 
     def __init__(self):
-
+        
         self.collection_name = settings.qdrant.QDRANT_COLLECTION
+
+        print("\n******** USING QDRANT SERVICE ********")
+        print(__file__)
+        print("Collection:", self.collection_name)
+        print("*************************************\n")
 
         self.embedding_dimension = (
             settings.qdrant.EMBEDDING_DIMENSION
@@ -140,6 +152,10 @@ class QdrantService:
         self._create_payload_index(WORKSPACE_ID, "integer")
         self._create_payload_index(UPLOADED_BY, "integer")
         self._create_payload_index(REPOSITORY_ID, "keyword")
+        self._create_payload_index(KNOWLEDGE_TYPE, "keyword")
+        self._create_payload_index(FILE_TYPE, "keyword")
+        self._create_payload_index(EXTENSION, "keyword")
+        self._create_payload_index(DRIVE_FILE_ID, "keyword")
 
     def _create_payload_index(
         self,
@@ -273,9 +289,16 @@ class QdrantService:
                     f"got {len(embedding)}."
                 )
 
+            point_id = str(chunk["chunk_id"])
+
+            print("\n========== QDRANT POINT ==========")
+            print("Point ID :", point_id)
+            print("Type     :", type(chunk["chunk_id"]))
+            print("=================================\n")
+
             points.append(
                 PointStruct(
-                    id=str(chunk["chunk_id"]),
+                    id=point_id,
                     vector=embedding,
                     payload=chunk["payload"],
                 )
@@ -289,10 +312,15 @@ class QdrantService:
 
             self.client.upsert(
                 collection_name=self.collection_name,
-                points=points[
-                    start : start + batch_size
-                ],
+                points=points[start : start + batch_size],
             )
+            
+            count = self.client.count(
+                collection_name=self.collection_name,
+                exact=True,
+            ).count
+
+            print("Qdrant count after upsert:", count)
 
             logger.info(
                 "Inserted %d vectors into Qdrant.",
@@ -310,7 +338,7 @@ class QdrantService:
         self,
         *,
         embedding: list[float],
-        limit: int = 20,
+        limit: int = 50,
         score_threshold: Optional[float] = None,
         filters: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
@@ -327,6 +355,12 @@ class QdrantService:
             if score_threshold is not None
             else self.default_score_threshold
         )
+        
+        print("\n========== QDRANT DEBUG ==========")
+        print("Client Type:", type(self.client))
+        print("Has query_points:", hasattr(self.client, "query_points"))
+        print("Collection:", self.collection_name)
+        print("=================================\n")
 
         must_conditions = []
 
@@ -387,6 +421,144 @@ class QdrantService:
                         ),
                     )
                 )
+            
+            
+            knowledge_type = filters.get(
+                "knowledge_type"
+            )
+
+            if isinstance(
+                knowledge_type,
+                list,
+            ):
+
+                must_conditions.append(
+                    FieldCondition(
+                        key=KNOWLEDGE_TYPE,
+                        match=MatchAny(
+                            any=knowledge_type,
+                        ),
+                    )
+                )
+
+            elif knowledge_type:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key=KNOWLEDGE_TYPE,
+                        match=MatchValue(
+                            value=knowledge_type,
+                        ),
+                    )
+                )
+            
+            
+            file_type = filters.get("file_type")
+
+            if file_type:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key=FILE_TYPE,
+                        match=MatchValue(
+                            value=file_type,
+                        ),
+                    )
+                )
+            
+            extension = filters.get("extension")
+
+            if extension:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key=EXTENSION,
+                        match=MatchValue(
+                            value=extension,
+                        ),
+                    )
+                )
+            
+            filename = filters.get(
+                "filename"
+            )
+
+            if filename:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key="filename",
+                        match=MatchValue(
+                            value=filename,
+                        ),
+                    )
+                )
+            
+            title = filters.get(
+                "title"
+            )
+
+            if title:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key="title",
+                        match=MatchValue(
+                            value=title,
+                        ),
+                    )
+                )
+                
+            drive_file_id = filters.get("drive_file_id")
+
+            if drive_file_id:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key=DRIVE_FILE_ID,
+                        match=MatchValue(
+                            value=drive_file_id,
+                        ),
+                    )
+                )
+                
+            sql_database_id = filters.get(
+                "sql_database_id"
+            )
+
+            if sql_database_id:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key="sql_database_id",
+                        match=MatchValue(
+                            value=sql_database_id,
+                        ),
+                    )
+                )
+
+
+            report_id = filters.get(
+                "report_id"
+            )
+
+            if report_id:
+
+                must_conditions.append(
+                    FieldCondition(
+                        key="report_id",
+                        match=MatchValue(
+                            value=report_id,
+                        ),
+                    )
+                )
+                
+        if filters:
+
+            logger.info(
+                "Applying Qdrant Filters: %s",
+                filters,
+            )
 
         query_filter = (
             Filter(must=must_conditions)
@@ -401,8 +573,17 @@ class QdrantService:
             threshold,
         )
         
+        started = time.perf_counter()
+        
+        logger.info(
+            "Vector search completed in %.2f ms",
+            (time.perf_counter() - started) * 1000,
+        )
+        
         if hasattr(self.client, "query_points"):
             try:
+                print("Using query_points()")
+
                 results = self.client.query_points(
                     collection_name=self.collection_name,
                     query=embedding,
@@ -410,26 +591,19 @@ class QdrantService:
                     limit=limit,
                 ).points
 
+                print("Raw Results:", len(results))
+
                 count = self.client.count(
                     collection_name=self.collection_name,
                     exact=True,
                 ).count
 
-                logger.info("=" * 80)
-                logger.info("TOTAL VECTORS IN COLLECTION: %d", count)
-                logger.info("RAW SEARCH RESULTS: %d", len(results))
-
-                for r in results:
-                    logger.info(
-                        "score=%.4f doc=%s chunk=%s title=%s",
-                        r.score,
-                        (r.payload or {}).get("document_id"),
-                        (r.payload or {}).get("chunk_id"),
-                        (r.payload or {}).get("title"),
-                    )
-
-                logger.info("=" * 80)
-
+                print("Total Points:", count)
+                
+                print("\n========== QDRANT ==========")
+                print("Collection :", self.collection_name)
+                print("Total Points :", count)
+                print("============================\n")
 
                 logger.info("=" * 80)
                 logger.info("RAW QDRANT RESULTS: %d", len(results))
@@ -448,12 +622,24 @@ class QdrantService:
                 logger.exception("Vector search failed.")
                 raise
         else:
+
+            print("Using search()")
+
             results = self.client.search(
                 collection_name=self.collection_name,
                 query_vector=embedding,
                 query_filter=query_filter,
                 limit=limit,
             )
+
+            print("Raw Results:", len(results))
+
+            count = self.client.count(
+                collection_name=self.collection_name,
+                exact=True,
+            ).count
+
+            print("Total Points:", count)
 
         results = [
             item
@@ -474,19 +660,80 @@ class QdrantService:
             response.append(
                 {
                     "vector_score": float(item.score),
-                    "repository_id": payload.get(REPOSITORY_ID),
+
                     "document_id": payload.get(DOCUMENT_ID),
+                    "repository_id": payload.get(REPOSITORY_ID),
+                    "drive_file_id": payload.get(DRIVE_FILE_ID),
+
                     "chunk_id": payload.get("chunk_id"),
                     "chunk_index": payload.get("chunk_index"),
+
                     "title": payload.get("title"),
                     "filename": payload.get("filename"),
+
                     "page_number": payload.get("page_number"),
+
                     "uploaded_by": payload.get(UPLOADED_BY),
                     "workspace_id": payload.get(WORKSPACE_ID),
+
+                    "knowledge_type": payload.get(
+                        KNOWLEDGE_TYPE,
+                        "document",
+                    ),
+
+                    "file_type": payload.get(FILE_TYPE),
+                    "extension": payload.get(EXTENSION),
+
                     "token_count": payload.get("token_count"),
+                    "character_count": payload.get("character_count"),
+
                     "text": payload.get("text"),
+
+                    "ocr_text": payload.get("ocr_text"),
+                    "image_summary": payload.get("image_summary"),
+                    "caption": payload.get("caption"),
+                    "objects": payload.get("objects", []),
+
+                    "processing_status": payload.get(
+                        "processing_status",
+                    ),
+
+                    "embedding_model": payload.get(
+                        "embedding_model",
+                    ),
+
+                    "schema_version": payload.get(
+                        "schema_version",
+                    ),
+
+                    "score": float(item.score),
+                    "reranker_score": payload.get(
+                        "reranker_score",
+                    ),
                 }
             )
+        
+        knowledge_stats: dict[str, int] = {}
+
+        for item in response:
+
+            knowledge = item.get(
+                "knowledge_type",
+                "document",
+            )
+
+            knowledge_stats[knowledge] = (
+                knowledge_stats.get(
+                    knowledge,
+                    0,
+                )
+                + 1
+            )
+
+        logger.info(
+            "Knowledge Distribution: %s",
+            knowledge_stats,
+        )
 
         return response
 

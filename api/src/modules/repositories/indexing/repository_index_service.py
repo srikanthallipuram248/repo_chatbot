@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import perf_counter
 
 from src.core.logging import get_logger
 from src.modules.repositories.chunking.code_chunk import CodeChunk
@@ -14,19 +15,27 @@ class RepositoryIndexService:
 
     Responsibilities
     ----------------
-    - Generate embeddings for repository chunks.
-    - Build Qdrant payloads.
-    - Build vector points.
-    - Upsert vectors into Qdrant.
+    - Generate embeddings
+    - Build vector payloads
+    - Build Qdrant points
+    - Batch upload vectors
     """
+
+    EMBEDDING_BATCH_SIZE = 128
+    UPSERT_BATCH_SIZE = 500
 
     def __init__(
         self,
         embedding_service,
         qdrant_service,
     ) -> None:
+
         self.embedding_service = embedding_service
         self.qdrant_service = qdrant_service
+
+    # =====================================================
+    # Public API
+    # =====================================================
 
     def index_chunks(
         self,
@@ -42,33 +51,64 @@ class RepositoryIndexService:
         """
 
         if not chunks:
-            logger.info("No chunks to index.")
+            logger.info("No repository chunks to index.")
             return 0
 
+        started = perf_counter()
+
         logger.info(
-            "Indexing %d repository chunks.",
+            "Starting repository indexing | chunks=%d",
             len(chunks),
         )
 
-        embeddings = self._generate_embeddings(
-            chunks,
-        )
+        total_indexed = 0
 
-        points = self._build_points(
-            chunks=chunks,
-            embeddings=embeddings,
-        )
+        for start in range(
+            0,
+            len(chunks),
+            self.EMBEDDING_BATCH_SIZE,
+        ):
 
-        indexed = self._upsert_points(
-            points,
-        )
+            batch = chunks[
+                start : start + self.EMBEDDING_BATCH_SIZE
+            ]
+
+            logger.info(
+                "Generating embeddings | batch=%d-%d",
+                start + 1,
+                start + len(batch),
+            )
+
+            embeddings = self._generate_embeddings(
+                batch,
+            )
+
+            if len(embeddings) != len(batch):
+                raise RuntimeError(
+                    "Embedding count does not match chunk count."
+                )
+
+            points = self._build_points(
+                chunks=batch,
+                embeddings=embeddings,
+                chunk_offset=start,
+            )
+
+            total_indexed += self._upsert_points(
+                points,
+            )
 
         logger.info(
-            "Successfully indexed %d chunks.",
-            indexed,
+            (
+                "Repository indexing completed | "
+                "indexed=%d "
+                "duration=%.2fs"
+            ),
+            total_indexed,
+            perf_counter() - started,
         )
 
-        return indexed
+        return total_indexed
 
     # =====================================================
     # Embeddings
@@ -78,9 +118,6 @@ class RepositoryIndexService:
         self,
         chunks: list[CodeChunk],
     ) -> list[list[float]]:
-        """
-        Generate embeddings for repository chunks.
-        """
 
         texts = [
             chunk.content
@@ -100,23 +137,27 @@ class RepositoryIndexService:
         *,
         chunks: list[CodeChunk],
         embeddings: list[list[float]],
+        chunk_offset: int,
     ) -> list[dict]:
-        """
-        Build Qdrant points.
-        """
 
         points: list[dict] = []
 
         for index, (chunk, embedding) in enumerate(
             zip(chunks, embeddings)
         ):
+
+            if chunk.id is None:
+                raise RuntimeError(
+                    "Chunk id cannot be None."
+                )
+
             points.append(
                 {
                     "chunk_id": chunk.id,
                     "embedding": embedding,
                     "payload": self._build_payload(
                         chunk=chunk,
-                        chunk_index=index,
+                        chunk_index=chunk_offset + index,
                     ),
                 }
             )
@@ -133,14 +174,19 @@ class RepositoryIndexService:
         chunk: CodeChunk,
         chunk_index: int,
     ) -> dict:
-        """
-        Build Qdrant payload.
-        """
 
-        payload = {
+        metadata = (
+            chunk.metadata
+            if isinstance(chunk.metadata, dict)
+            else {}
+        )
+
+        return {
             "source_type": "repository",
 
-            "repository_id": str(chunk.repository_id),
+            "repository_id": str(
+                chunk.repository_id
+            ),
 
             "chunk_id": str(chunk.id),
             "chunk_index": chunk_index,
@@ -148,52 +194,72 @@ class RepositoryIndexService:
 
             "file_path": chunk.file_path,
             "filename": Path(chunk.file_path).name,
+            "extension": Path(
+                chunk.file_path
+            ).suffix.lower(),
 
             "language": chunk.language,
 
             "title": chunk.title,
 
             "text": chunk.content,
-            "content": chunk.content,
+            "content_length": len(
+                chunk.content
+            ),
 
-            "metadata": chunk.metadata,
+            "metadata": metadata,
+
+            "module_name": metadata.get(
+                "module_name"
+            ),
+
+            "class_name": metadata.get(
+                "class_name"
+            ),
+
+            "function_name": metadata.get(
+                "function_name"
+            ),
+
+            "api_path": metadata.get(
+                "api_path"
+            ),
+
+            "http_method": metadata.get(
+                "http_method"
+            ),
         }
 
-        if isinstance(
-            chunk.metadata,
-            dict,
-        ):
-            payload.update(
-                {
-                    "class_name": chunk.metadata.get(
-                        "class_name"
-                    ),
-                    "function_name": chunk.metadata.get(
-                        "function_name"
-                    ),
-                    "api_path": chunk.metadata.get(
-                        "api_path"
-                    ),
-                    "http_method": chunk.metadata.get(
-                        "http_method"
-                    ),
-                }
-            )
-
-        return payload
-
     # =====================================================
-    # Vector Store
+    # Qdrant Upload
     # =====================================================
 
     def _upsert_points(
         self,
         points: list[dict],
     ) -> int:
-        """
-        Upsert vectors into Qdrant.
-        """
 
-        return self.qdrant_service.upsert_chunks(
-            points,
-        )
+        indexed = 0
+
+        for start in range(
+            0,
+            len(points),
+            self.UPSERT_BATCH_SIZE,
+        ):
+
+            batch = points[
+                start : start + self.UPSERT_BATCH_SIZE
+            ]
+
+            logger.info(
+                "Uploading %d vectors to Qdrant.",
+                len(batch),
+            )
+
+            indexed += (
+                self.qdrant_service.upsert_chunks(
+                    batch,
+                )
+            )
+
+        return indexed

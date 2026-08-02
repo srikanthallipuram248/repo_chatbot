@@ -1,8 +1,8 @@
 import {
-    Grid,
-    Paper,
-    Stack,
-    Typography,
+  Grid,
+  Paper,
+  Stack,
+  Typography,
 } from "@mui/material";
 
 import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
@@ -12,120 +12,115 @@ import ApiOutlinedIcon from "@mui/icons-material/ApiOutlined";
 import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
 import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 
-import { RepositoryStats as RepositoryStatsType } from "../../types/repository";
+import type {
+  RepositoryStats as RepositoryStatsType,
+} from "@/types/repository";
 
-interface Props {
-    stats: RepositoryStatsType;
+interface RepositoryStatsProps {
+  stats: RepositoryStatsType;
 }
 
 interface StatCardProps {
-    title: string;
-    value: string | number;
-    subtitle?: string;
-    icon: React.ReactNode;
+  title: string;
+  value: string | number;
+  icon: React.ReactNode;
 }
 
 function StatCard({
-    title,
-    value,
-    subtitle,
-    icon,
+  title,
+  value,
+  icon,
 }: StatCardProps) {
-    return (
-        <Paper
-            elevation={0}
-            sx={{
-                p: 2.5,
-                borderRadius: 3,
-                border: "1px solid",
-                borderColor: "divider",
-                height: "100%",
-            }}
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        p: 2.5,
+        borderRadius: 3,
+        border: "1px solid",
+        borderColor: "divider",
+        height: "100%",
+      }}
+    >
+      <Stack spacing={1}>
+        {icon}
+
+        <Typography
+          variant="body2"
+          color="text.secondary"
         >
-            <Stack spacing={1}>
-                {icon}
+          {title}
+        </Typography>
 
-                <Typography
-                    variant="body2"
-                    color="text.secondary"
-                >
-                    {title}
-                </Typography>
-
-                <Typography
-                    variant="h5"
-                    fontWeight={700}
-                >
-                    {value}
-                </Typography>
-
-                {subtitle && (
-                    <Typography
-                        variant="caption"
-                        color="success.main"
-                    >
-                        {subtitle}
-                    </Typography>
-                )}
-            </Stack>
-        </Paper>
-    );
+        <Typography
+          variant="h5"
+          fontWeight={700}
+        >
+          {value}
+        </Typography>
+      </Stack>
+    </Paper>
+  );
 }
 
 export default function RepositoryStats({
-    stats,
-}: Props) {
-    return (
-        <Grid container spacing={2}>
+  stats,
+}: RepositoryStatsProps) {
 
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="Files"
-                    value={stats.files.toLocaleString()}
-                    icon={<DescriptionOutlinedIcon color="primary" />}
-                />
-            </Grid>
+  const cards = [
+    {
+      title: "Files",
+      value: stats.files.toLocaleString(),
+      icon: <DescriptionOutlinedIcon color="primary" />,
+    },
+    {
+      title: "Lines of Code",
+      value: stats.linesOfCode.toLocaleString(),
+      icon: <StorageOutlinedIcon color="success" />,
+    },
+    {
+      title: "Functions",
+      value: stats.functions.toLocaleString(),
+      icon: <FunctionsOutlinedIcon color="info" />,
+    },
+    {
+      title: "Classes",
+      value: stats.classes.toLocaleString(),
+      icon: <ClassOutlinedIcon color="secondary" />,
+    },
+    {
+      title: "APIs",
+      value: stats.apis.toLocaleString(),
+      icon: <ApiOutlinedIcon color="warning" />,
+    },
+    {
+      title: "Tests",
+      value: stats.tests.toLocaleString(),
+      icon: <BugReportOutlinedIcon color="error" />,
+    },
+  ];
 
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="Lines of Code"
-                    value={stats.linesOfCode.toLocaleString()}
-                    icon={<StorageOutlinedIcon color="success" />}
-                />
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="Functions"
-                    value={stats.functions.toLocaleString()}
-                    icon={<FunctionsOutlinedIcon color="info" />}
-                />
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="Classes"
-                    value={stats.classes.toLocaleString()}
-                    icon={<ClassOutlinedIcon color="secondary" />}
-                />
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="APIs"
-                    value={stats.apis.toLocaleString()}
-                    icon={<ApiOutlinedIcon color="warning" />}
-                />
-            </Grid>
-
-            <Grid size={{ xs: 12, sm: 6, md: 2 }}>
-                <StatCard
-                    title="Tests"
-                    value={stats.tests.toLocaleString()}
-                    icon={<BugReportOutlinedIcon color="error" />}
-                />
-            </Grid>
-
+  return (
+    <Grid
+      container
+      spacing={2}
+    >
+      {cards.map((card) => (
+        <Grid
+          key={card.title}
+          size={{
+            xs: 12,
+            sm: 6,
+            md: 2,
+          }}
+        >
+          <StatCard
+            title={card.title}
+            value={card.value}
+            icon={card.icon}
+          />
         </Grid>
-    );
+      ))}
+    </Grid>
+  );
 }

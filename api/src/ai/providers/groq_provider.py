@@ -33,10 +33,16 @@ class GroqProvider(BaseProvider):
 
     _client = AsyncGroq(
         api_key=settings.ai.GROQ_API_KEY,
+        timeout=60,
     )
 
     def __init__(self) -> None:
         self.client = self._client
+        
+    print("\n========== GROQ CONFIG ==========")
+    print("Model:", settings.ai.GROQ_MODEL)
+    print("API Key:", settings.ai.GROQ_API_KEY[:12] + "...")
+    print("=================================\n")
 
     def _resolve_generation_config(
         self,
@@ -148,6 +154,7 @@ class GroqProvider(BaseProvider):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 stream=False,
+                response_format={"type": "text"},
             )
 
         except Exception as exc:
@@ -186,10 +193,14 @@ class GroqProvider(BaseProvider):
         choice = response.choices[0]
 
         answer = (
-            choice.message.content.strip()
-            if choice.message.content
-            else ""
-        )
+            getattr(choice.message, "content", "") or ""
+        ).strip()
+
+        if not answer:
+
+            logger.warning(
+                "Groq returned an empty response."
+            )
 
         usage = self._build_usage(
             getattr(response, "usage", None)
@@ -200,6 +211,10 @@ class GroqProvider(BaseProvider):
             "usage": usage,
             "model": response.model,
             "finish_reason": choice.finish_reason,
+            "metadata": {
+                "provider": "groq",
+                "model": response.model,
+            },
         }
 
     # ==================================================

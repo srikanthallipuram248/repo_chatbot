@@ -69,6 +69,12 @@ class GenerationNode:
             context=state["context"],
             history=state["history"],
         )
+        
+        logger.debug(
+            "Prompt built | history=%d | context_chars=%d",
+            len(state["history"]),
+            len(state["context"]),
+        )
 
         # --------------------------------------------------
         # Select Provider
@@ -117,7 +123,8 @@ class GenerationNode:
             return
 
         logger.info(
-            "Web search completed in %.2f ms",
+            "Web search completed | results=%d | %.2f ms",
+            len(response.results),
             (time.perf_counter() - started) * 1000,
         )
 
@@ -146,10 +153,28 @@ class GenerationNode:
                         "title": result.title,
                         "url": result.url,
                         "type": "web",
+                        "knowledge_type": "web",
                     }
                 )
 
-        state["context"] = "\n\n".join(context_parts)
+        existing_context = state.get(
+            "context",
+            "",
+        ).strip()
+
+        web_context = "\n\n".join(context_parts).strip()
+
+        if existing_context and web_context:
+
+            state["context"] = (
+                existing_context
+                + "\n\n===== WEB SEARCH =====\n\n"
+                + web_context
+            )
+
+        elif web_context:
+
+            state["context"] = web_context
         state["documents_found"] = bool(state["context"])
 
     async def _generate_response(
@@ -220,6 +245,11 @@ class GenerationNode:
 
         state["usage"] = (
             result.get("usage") or {}
+        )
+        
+        state["metadata"] = (
+            result.get("metadata")
+            or state.get("metadata", {})
         )
 
         return state

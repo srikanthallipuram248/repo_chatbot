@@ -9,7 +9,8 @@ from src.modules.repositories.parser.models.parsed_import import (
 
 class ImportParser:
     """
-    Parses Python import statements into ParsedImport models.
+    Parses Python import statements into language-independent
+    ParsedImport models.
     """
 
     def parse(
@@ -19,16 +20,26 @@ class ImportParser:
 
         imports: list[ParsedImport] = []
 
+        seen: set[tuple[str, str | None]] = set()
+
         for node in ast.walk(tree):
 
             if isinstance(node, ast.Import):
+
                 imports.extend(
-                    self._parse_import(node)
+                    self._parse_import(
+                        node,
+                        seen,
+                    )
                 )
 
             elif isinstance(node, ast.ImportFrom):
+
                 imports.extend(
-                    self._parse_import_from(node)
+                    self._parse_import_from(
+                        node,
+                        seen,
+                    )
                 )
 
         return imports
@@ -36,31 +47,78 @@ class ImportParser:
     @staticmethod
     def _parse_import(
         node: ast.Import,
+        seen: set[tuple[str, str | None]],
     ) -> list[ParsedImport]:
 
-        return [
-            ParsedImport(
-                module=alias.name,
-                alias=alias.asname,
-                is_relative=False,
+        results: list[ParsedImport] = []
+
+        for alias in node.names:
+
+            key = (
+                alias.name,
+                alias.asname,
             )
-            for alias in node.names
-        ]
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+
+            results.append(
+                ParsedImport(
+                    module=alias.name,
+                    alias=alias.asname,
+                    is_relative=False,
+                    metadata={
+                        "imported_name": alias.name,
+                        "wildcard": "false",
+                    },
+                )
+            )
+
+        return results
 
     @staticmethod
     def _parse_import_from(
         node: ast.ImportFrom,
+        seen: set[tuple[str, str | None]],
     ) -> list[ParsedImport]:
+
+        results: list[ParsedImport] = []
 
         module = node.module or ""
 
         prefix = "." * node.level
 
-        return [
-            ParsedImport(
-                module=f"{prefix}{module}.{alias.name}".rstrip("."),
-                alias=alias.asname,
-                is_relative=node.level > 0,
+        for alias in node.names:
+
+            full_module = (
+                f"{prefix}{module}.{alias.name}"
+            ).rstrip(".")
+
+            key = (
+                full_module,
+                alias.asname,
             )
-            for alias in node.names
-        ]
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+
+            results.append(
+                ParsedImport(
+                    module=full_module,
+                    alias=alias.asname,
+                    is_relative=node.level > 0,
+                    metadata={
+                        "imported_name": alias.name,
+                        "parent_module": module,
+                        "wildcard": str(
+                            alias.name == "*"
+                        ).lower(),
+                    },
+                )
+            )
+
+        return results

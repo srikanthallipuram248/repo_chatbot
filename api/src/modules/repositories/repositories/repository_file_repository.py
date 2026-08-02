@@ -48,6 +48,10 @@ class RepositoryFileRepository:
 
         self._commit()
 
+    # -------------------------------------------------------
+    # Existing Method
+    # -------------------------------------------------------
+
     def get_by_repository(
         self,
         repository_id: UUID,
@@ -58,10 +62,34 @@ class RepositoryFileRepository:
             .where(
                 RepositoryFileModel.repository_id == repository_id
             )
-            .order_by(RepositoryFileModel.path)
+            .order_by(
+                RepositoryFileModel.path
+            )
         )
 
-        return list(self.db.scalars(stmt).all())
+        return list(
+            self.db.scalars(stmt).all()
+        )
+
+    # -------------------------------------------------------
+    # Alias Method (NEW)
+    # -------------------------------------------------------
+
+    def get_by_repository_id(
+        self,
+        repository_id: UUID,
+    ) -> list[RepositoryFileModel]:
+        """
+        Alias for dashboard service compatibility.
+        """
+
+        return self.get_by_repository(
+            repository_id,
+        )
+
+    # -------------------------------------------------------
+    # Delete
+    # -------------------------------------------------------
 
     def delete_by_repository(
         self,
@@ -77,6 +105,7 @@ class RepositoryFileRepository:
 
         try:
             self.db.execute(stmt)
+
             self._commit()
 
         except SQLAlchemyError:
