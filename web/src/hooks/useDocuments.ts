@@ -1,8 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useState,
-} from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   deleteDocument as deleteDocumentApi,
@@ -10,271 +6,144 @@ import {
   uploadDocument as uploadDocumentApi,
 } from "../api/documentApi";
 
-import type {
-  DocumentItem,
-} from "../api/documentApi";
-
+import type { DocumentItem } from "../api/documentApi";
 
 export default function useDocuments() {
   /* =======================================================
      STATE
   ======================================================= */
 
-  const [
-    documents,
-    setDocuments,
-  ] = useState<DocumentItem[]>([]);
+  const [documents, setDocuments] = useState<DocumentItem[]>([]);
 
-  const [
-    selectedDocumentIds,
-    setSelectedDocumentIds,
-  ] = useState<number[]>([]);
+  const [selectedDocumentIds, setSelectedDocumentIds] = useState<number[]>([]);
 
-  const [
-    isLoading,
-    setIsLoading,
-  ] = useState<boolean>(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  const [
-    isUploading,
-    setIsUploading,
-  ] = useState<boolean>(false);
+  const [isUploading, setIsUploading] = useState(false);
 
-  const [
-    uploadProgress,
-    setUploadProgress,
-  ] = useState<number>(0);
+  const [uploadProgress, setUploadProgress] = useState(0);
 
-  const [
-    error,
-    setError,
-  ] = useState<string | null>(null);
-
+  const [error, setError] = useState<string | null>(null);
 
   /* =======================================================
      LOAD DOCUMENTS
   ======================================================= */
 
-  const loadDocuments = useCallback(
-    async (): Promise<void> => {
-      try {
-        setIsLoading(true);
+  const loadDocuments = useCallback(async () => {
+    try {
+      setIsLoading(true);
+      setError(null);
 
-        setError(null);
+      const docs = await getDocuments();
 
-        const data = await getDocuments();
+      setDocuments(docs);
+    } catch (err) {
+      console.error("Load documents error:", err);
 
-        setDocuments(data);
-      } catch (err) {
-        console.error(
-          "Load documents error:",
-          err
-        );
-
-        setError(
-          "Unable to load documents."
-        );
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    []
-  );
-
+      setError("Unable to load documents.");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   /* =======================================================
      UPLOAD DOCUMENT
   ======================================================= */
 
   const uploadDocument = useCallback(
-    async (
-      file: File
-    ): Promise<number | null> => {
+    async (file: File): Promise<number | null> => {
       try {
         setIsUploading(true);
-
         setUploadProgress(0);
-
         setError(null);
 
-        const result = await uploadDocumentApi(
-          file,
-          setUploadProgress
-        );
+        const result = await uploadDocumentApi(file, setUploadProgress);
 
         await loadDocuments();
 
-        if (result.document_id) {
-          setSelectedDocumentIds(
-            (current) => {
-              if (
-                current.includes(
-                  result.document_id!
-                )
-              ) {
-                return current;
-              }
+        setSelectedDocumentIds((current) =>
+          current.includes(result.id) ? current : [...current, result.id],
+        );
 
-              return [
-                ...current,
-                result.document_id!,
-              ];
-            }
-          );
-
-          return result.document_id;
-        }
-
-        return null;
+        return result.id;
       } catch (err) {
-        console.error(
-          "Upload document error:",
-          err
-        );
+        console.error("Upload document error:", err);
 
-        setError(
-          "Unable to upload document."
-        );
+        setError("Unable to upload document.");
 
         return null;
       } finally {
-        setIsUploading(false);
-
         setUploadProgress(0);
+        setIsUploading(false);
       }
     },
-    [loadDocuments]
+    [loadDocuments],
   );
-
 
   /* =======================================================
      DELETE DOCUMENT
   ======================================================= */
 
   const deleteDocument = useCallback(
-    async (
-      documentId: number
-    ): Promise<void> => {
+    async (documentId: number): Promise<void> => {
       try {
         setError(null);
 
-        await deleteDocumentApi(
-          documentId
+        await deleteDocumentApi(documentId);
+
+        setDocuments((current) =>
+          current.filter((doc) => doc.id !== documentId),
         );
 
-        setDocuments(
-          (current) =>
-            current.filter(
-              (document) =>
-                document.id !== documentId
-            )
-        );
-
-        setSelectedDocumentIds(
-          (current) =>
-            current.filter(
-              (id) => id !== documentId
-            )
+        setSelectedDocumentIds((current) =>
+          current.filter((id) => id !== documentId),
         );
       } catch (err) {
-        console.error(
-          "Delete document error:",
-          err
-        );
+        console.error("Delete document error:", err);
 
-        setError(
-          "Unable to delete document."
-        );
+        setError("Unable to delete document.");
       }
     },
-    []
+    [],
   );
-
 
   /* =======================================================
      TOGGLE DOCUMENT
   ======================================================= */
 
-  const toggleDocument = useCallback(
-    (
-      documentId: number
-    ): void => {
-      setSelectedDocumentIds(
-        (current) => {
-          if (
-            current.includes(
-              documentId
-            )
-          ) {
-            return current.filter(
-              (id) =>
-                id !== documentId
-            );
-          }
-
-          return [
-            ...current,
-            documentId,
-          ];
-        }
-      );
-    },
-    []
-  );
-
-
-  /* =======================================================
-     CLEAR SELECTION
-  ======================================================= */
-
-  const clearSelectedDocuments = useCallback(
-    (): void => {
-      setSelectedDocumentIds([]);
-    },
-    []
-  );
-
+  const toggleDocument = useCallback((documentId: number) => {
+    setSelectedDocumentIds((current) =>
+      current.includes(documentId)
+        ? current.filter((id) => id !== documentId)
+        : [...current, documentId],
+    );
+  }, []);
 
   /* =======================================================
      SELECT DOCUMENT
   ======================================================= */
 
-  const selectDocument = useCallback(
-    (
-      documentId: number
-    ): void => {
-      setSelectedDocumentIds(
-        (current) => {
-          if (
-            current.includes(
-              documentId
-            )
-          ) {
-            return current;
-          }
+  const selectDocument = useCallback((documentId: number) => {
+    setSelectedDocumentIds((current) =>
+      current.includes(documentId) ? current : [...current, documentId],
+    );
+  }, []);
 
-          return [
-            ...current,
-            documentId,
-          ];
-        }
-      );
-    },
-    []
-  );
+  /* =======================================================
+     CLEAR SELECTION
+  ======================================================= */
 
+  const clearSelectedDocuments = useCallback(() => {
+    setSelectedDocumentIds([]);
+  }, []);
 
   /* =======================================================
      INITIAL LOAD
   ======================================================= */
 
-  useEffect(
-    () => {
-      void loadDocuments();
-    },
-    [loadDocuments]
-  );
-
+  useEffect(() => {
+    void loadDocuments();
+  }, [loadDocuments]);
 
   /* =======================================================
      RETURN
@@ -282,27 +151,16 @@ export default function useDocuments() {
 
   return {
     documents,
-
     selectedDocumentIds,
-
     isLoading,
-
     isUploading,
-
     uploadProgress,
-
     error,
-
     loadDocuments,
-
     uploadDocument,
-
     deleteDocument,
-
     toggleDocument,
-
     selectDocument,
-
     clearSelectedDocuments,
   };
 }

@@ -40,10 +40,15 @@ class LanguageAnalysis:
 
 class LanguageAnalyzer:
     """
-    Analyze programming languages used in a repository.
+    Analyze source languages used by a repository.
+
+    Supports repositories containing one or multiple
+    programming languages and provides language
+    distribution statistics.
     """
 
     UNKNOWN_LANGUAGE = "Unknown"
+    MIN_LANGUAGE_PERCENTAGE = 1.0
 
     def analyze(
         self,
@@ -77,6 +82,12 @@ class LanguageAnalyzer:
                 if total_files
                 else 0.0
             )
+
+            if (
+                language != self.UNKNOWN_LANGUAGE
+                and percentage < self.MIN_LANGUAGE_PERCENTAGE
+            ):
+                continue
 
             languages.append(
                 LanguageStat(
@@ -127,12 +138,14 @@ class LanguageAnalyzer:
             (
                 "Language analysis completed | "
                 "files=%d "
-                "languages=%d "
+                "known=%d "
+                "unknown=%d "
                 "primary=%s "
                 "time=%.2f ms"
             ),
             total_files,
-            analysis.total_languages,
+            analysis.known_languages,
+            analysis.unknown_files,
             analysis.primary_language,
             (time.perf_counter() - started) * 1000,
         )

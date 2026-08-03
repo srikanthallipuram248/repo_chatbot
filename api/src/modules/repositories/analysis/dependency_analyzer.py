@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
+from src.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 from src.modules.repositories.parser.models.parsed_import import (
     ParsedImport,
@@ -31,6 +34,14 @@ class DependencyAnalysis:
     leaf_modules: list[str]
 
     isolated_modules: list[str]
+
+    dependency_count: int
+
+    average_dependencies_per_module: float
+
+    max_dependencies: int
+
+    most_dependent_module: str | None
 
 
 class DependencyAnalyzer:
@@ -78,6 +89,35 @@ class DependencyAnalyzer:
                     internal_imports += 1
                 else:
                     external_imports += 1
+
+        # -------------------------------------------------
+        # Dependency Statistics
+        # -------------------------------------------------
+
+        dependency_count = sum(
+            len(dependencies)
+            for dependencies in graph.values()
+        )
+
+        average_dependencies = (
+            round(
+                dependency_count / len(graph),
+                2,
+            )
+            if graph
+            else 0.0
+        )
+
+        max_dependencies = 0
+        most_dependent_module = None
+
+        for module, dependencies in graph.items():
+
+            if len(dependencies) > max_dependencies:
+
+                max_dependencies = len(dependencies)
+
+                most_dependent_module = module
 
         # -------------------------------------------------
         # Reverse dependency graph
@@ -187,6 +227,18 @@ class DependencyAnalyzer:
                     [],
                 )
 
+        logger.info(
+            (
+                "Dependency analysis completed | "
+                "modules=%d "
+                "dependencies=%d "
+                "cycles=%d"
+            ),
+            len(parsed_modules),
+            dependency_count,
+            len(circular_dependencies),
+        )
+
         # -------------------------------------------------
         # Return analysis
         # -------------------------------------------------
@@ -195,6 +247,12 @@ class DependencyAnalyzer:
             modules=len(parsed_modules),
             internal_imports=internal_imports,
             external_imports=external_imports,
+
+            dependency_count=dependency_count,
+            average_dependencies_per_module=average_dependencies,
+            max_dependencies=max_dependencies,
+            most_dependent_module=most_dependent_module,
+
             dependency_graph=dict(graph),
             reverse_dependency_graph=dict(reverse_graph),
             circular_dependencies=circular_dependencies,

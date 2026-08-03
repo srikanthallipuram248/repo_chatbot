@@ -157,6 +157,7 @@ class AIEngine:
         )
 
         repository_result = await self._process_repository_request(
+            conversation_id=conversation_id,
             question=question,
         )
 
@@ -245,6 +246,30 @@ class AIEngine:
 
             elif documents_found:
                 metadata["answer_source"] = "document"
+
+            if repository_id:
+
+                repository = self.repository_service.get_repository(
+                    repository_id,
+                )
+
+                if repository:
+
+                    metadata["repository"] = {
+                        "id": str(repository.id),
+                        "name": repository.name,
+                        "url": repository.source_url,
+                        "status": (
+                            repository.status.value
+                            if hasattr(repository.status, "value")
+                            else str(repository.status)
+                        ),
+                        "source_type": (
+                            repository.source_type.value
+                            if hasattr(repository.source_type, "value")
+                            else str(repository.source_type)
+                        ),
+                    }
         
         response_type = self._determine_response_type(
             metadata
@@ -732,6 +757,7 @@ class AIEngine:
     async def _process_repository_request(
         self,
         *,
+        conversation_id: str,
         question: str,
     ) -> ChatResponse | None:
 
@@ -753,6 +779,7 @@ class AIEngine:
 
             request = RepositoryRequest(
                 source_url=repository_url,
+                conversation_id=conversation_id,
             )
 
             logger.info("RepositoryRequest = %s", request)

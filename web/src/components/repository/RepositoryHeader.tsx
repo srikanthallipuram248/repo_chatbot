@@ -1,24 +1,19 @@
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import PublicIcon from "@mui/icons-material/Public";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import PublicIcon from "@mui/icons-material/Public";
 
-import {
-  Avatar,
-  Box,
-  Button,
-  Chip,
-  Paper,
-  Stack,
-  Typography,
-} from "@mui/material";
+import Avatar from "@mui/material/Avatar";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 
-import type {
-  RepositoryInfo,
-} from "@/types/repository";
+import type { RepositoryInfo } from "@/types/repository";
 
 interface RepositoryHeaderProps {
   repository: RepositoryInfo;
-
   onOpenRepository?: () => void;
 }
 
@@ -58,8 +53,6 @@ export default function RepositoryHeader({
           justifyContent: "space-between",
         }}
       >
-        {/* LEFT */}
-
         <Stack
           spacing={2}
           sx={{
@@ -75,11 +68,11 @@ export default function RepositoryHeader({
           >
             <Avatar
               sx={{
+                width: 52,
+                height: 52,
                 bgcolor: repository.isPrivate
                   ? "warning.main"
                   : "primary.main",
-                width: 52,
-                height: 52,
               }}
             >
               {repository.isPrivate ? (
@@ -128,7 +121,7 @@ export default function RepositoryHeader({
                   mt: 0.5,
                 }}
               >
-                {repository.description ||
+                {repository.description ??
                   "No description available"}
               </Typography>
             </Box>
@@ -165,8 +158,6 @@ export default function RepositoryHeader({
             </Typography>
           </Stack>
         </Stack>
-
-        {/* RIGHT */}
 
         <Stack
           sx={{

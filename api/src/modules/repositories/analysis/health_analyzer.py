@@ -24,22 +24,40 @@ class HealthAnalysis:
     health_score: int
 
     documentation_files: int
+
     documentation_coverage: float
 
     todo_count: int
+
     large_files: int
+
     empty_files: int
 
     source_files: int
+
     documented_source_files: int
 
     config_files: int
 
     has_readme: bool
+
     has_license: bool
+
     has_ci: bool
 
     hidden_files: int
+
+    binary_files: int
+
+    average_file_size: float
+
+    largest_file_size: int
+
+    has_gitignore: bool
+
+    has_docker: bool
+
+    has_editorconfig: bool
 
 
 class HealthAnalyzer:
@@ -111,6 +129,18 @@ class HealthAnalyzer:
         config_files = 0
         hidden_files = 0
 
+        binary_files = 0
+
+        total_size = 0
+
+        largest_file_size = 0
+
+        has_gitignore = False
+
+        has_docker = False
+
+        has_editorconfig = False
+
         has_readme = False
         has_license = False
         has_ci = False
@@ -126,6 +156,15 @@ class HealthAnalyzer:
             file_path = root / repository_file.path
 
             file_name = file_path.name.lower()
+
+            if file_name == ".gitignore":
+                has_gitignore = True
+
+            if file_name == ".editorconfig":
+                has_editorconfig = True
+
+            if file_name == "dockerfile":
+                has_docker = True
 
             suffix = file_path.suffix.lower()
 
@@ -145,11 +184,7 @@ class HealthAnalyzer:
             if file_name.startswith("."):
                 hidden_files += 1
 
-            if file_name in {
-                "readme",
-                "readme.md",
-                "readme.rst",
-            }:
+            if file_name.startswith("readme"):
                 has_readme = True
 
             if file_name.startswith("license"):
@@ -163,6 +198,24 @@ class HealthAnalyzer:
 
             if not file_path.exists():
                 continue
+
+            try:
+                size = file_path.stat().st_size
+
+                total_size += size
+
+                if size > largest_file_size:
+                    largest_file_size = size
+
+            except OSError:
+                continue
+
+            try:
+                with file_path.open("rb") as file:
+                    if b"\x00" in file.read(1024):
+                        binary_files += 1
+            except OSError:
+                pass
 
             try:
 
@@ -200,6 +253,12 @@ class HealthAnalyzer:
             else 0.0
         )
 
+        average_file_size = (
+            round(total_size / len(scanned_files), 2)
+            if scanned_files
+            else 0.0
+        )
+
         health_score = self._calculate_health_score(
             todo_count=todo_count,
             empty_files=empty_files,
@@ -225,16 +284,33 @@ class HealthAnalyzer:
             health_score=health_score,
             documentation_files=documentation_files,
             documentation_coverage=documentation_coverage,
+
             todo_count=todo_count,
             large_files=large_files,
             empty_files=empty_files,
+
             source_files=source_files,
             documented_source_files=documented_source_files,
+
             config_files=config_files,
+
             has_readme=has_readme,
             has_license=has_license,
             has_ci=has_ci,
+
             hidden_files=hidden_files,
+
+            binary_files=binary_files,
+
+            average_file_size=average_file_size,
+
+            largest_file_size=largest_file_size,
+
+            has_gitignore=has_gitignore,
+
+            has_docker=has_docker,
+
+            has_editorconfig=has_editorconfig,
         )
 
     @staticmethod

@@ -1,22 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAppDispatch } from "@/redux/hooks";
 
+import { useAppDispatch } from "@/redux/hooks";
 import { loadAIUsage } from "@/redux/ai_mode";
 
 import { ChatApiError, chatApi } from "../api/chatApi";
-
 import repositoryApi from "../api/repositoryApi";
+
+import documentApi, { DocumentApiError } from "../api/documentApi";
+
 import { detectRepository } from "./repositoryDetector";
+import { useSpeech } from "@/hooks/useSpeech";
 
-import { DocumentApiError, documentApi } from "../api/documentApi";
 import type { RepositoryDashboardResponse } from "@/api/repositoryApi";
-
 
 import type {
   ChatMessage,
+  ChatMessageStatus,
   Conversation,
-  ChatStreamStatus,
   ChatSource,
+  ChatStreamStatus,
 } from "../types/chat.types";
 
 import {
@@ -26,8 +28,6 @@ import {
 } from "../types/chatAttachment.types";
 
 import type { ChatAttachment } from "../types/chatAttachment.types";
-
-import { useSpeech } from "@/hooks/useSpeech";
 
 /* =========================================================
    HELPERS
@@ -48,66 +48,59 @@ const createMessage = (
   role: ChatMessage["role"],
   content: string,
   status: ChatMessage["status"],
-): ChatMessage => {
-  return {
-    id: createLocalMessageId(),
-    role,
-    content,
-    status,
-    sources: [],
-    createdAt: new Date().toISOString(),
-  };
-};
+): ChatMessage => ({
+  id: createLocalMessageId(),
 
-const createRepositoryMessage = (
-  repository: {
-    repositoryId: string;
+  role,
 
-    repositoryName: string;
+  content,
 
-    repositoryUrl: string;
+  status,
 
-    sourceType:
-      | "github"
-      | "gitlab"
-      | "bitbucket"
-      | "azure";
+  createdAt: new Date().toISOString(),
 
-    status:
-      | "queued"
-      | "cloning"
-      | "indexing"
-      | "embedding"
-      | "completed"
-      | "failed";
+  sources: [],
+});
 
-    progress: number;
+const createRepositoryMessage = (repository: {
+  repositoryId: string;
 
-    message?: string;
+  repositoryName: string;
 
-    onPromptClick?: (prompt: string) => void;
+  repositoryUrl: string;
 
-    dashboard?: RepositoryDashboardResponse;
-  },
-): ChatMessage => {
-  return {
-    id: createLocalMessageId(),
+  sourceType: "github" | "gitlab" | "bitbucket" | "azure";
 
-    role: "assistant",
+  status:
+    | "queued"
+    | "cloning"
+    | "indexing"
+    | "embedding"
+    | "completed"
+    | "failed";
 
-    content: "",
+  progress: number;
 
-    status: "completed",
+  message?: string;
 
-    sources: [],
+  dashboard?: RepositoryDashboardResponse;
+}): ChatMessage => ({
+  id: createLocalMessageId(),
 
-    createdAt: new Date().toISOString(),
+  role: "assistant",
 
-    messageType: "repository",
+  content: "",
 
-    repository,
-  };
-};
+  status: "completed" as ChatMessageStatus,
+
+  createdAt: new Date().toISOString(),
+
+  sources: [],
+
+  messageType: "repository",
+
+  repository,
+});
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof ChatApiError || error instanceof DocumentApiError) {
@@ -118,7 +111,7 @@ const getErrorMessage = (error: unknown): string => {
     return error.message;
   }
 
-  return "Something went wrong while processing " + "your request.";
+  return "Something went wrong while processing your request.";
 };
 
 const createOptimisticSessionTitle = (question: string): string => {
@@ -171,27 +164,27 @@ const createOptimisticSessionTitle = (question: string): string => {
   const title = titleWords
     .join(" ")
     .replace(/^[ .,!?:;-]+|[ .,!?:;-]+$/g, "")
-    .replace(/\b\w/g, (character) => character.toUpperCase());
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 
   if (!title) {
     return "New Chat";
   }
 
   if (title.length > 60) {
-    return `${title.slice(0, 57).trim()}...`;
+    return `${title.slice(0, 57)}...`;
   }
 
   return title;
 };
 
 /* =========================================================
-   USE CHAT
+   useChat Hook
 ========================================================= */
 
 export const useChat = () => {
   /* =======================================================
-     STATE
-  ======================================================= */
+   STATE
+======================================================= */
 
   const [sessions, setSessions] = useState<Conversation[]>([]);
 
@@ -199,8 +192,7 @@ export const useChat = () => {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
 
-  const [selectedRepositoryDashboard,
-    setSelectedRepositoryDashboard] =
+  const [selectedRepositoryDashboard, setSelectedRepositoryDashboard] =
     useState<RepositoryDashboardResponse | null>(null);
 
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
@@ -224,8 +216,8 @@ export const useChat = () => {
   const { speak, stop } = useSpeech();
 
   /* =======================================================
-     REFS
-  ======================================================= */
+   REFS
+======================================================= */
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -236,121 +228,131 @@ export const useChat = () => {
   >(new Map());
 
   /* =======================================================
-     UPDATE ASSISTANT MESSAGE
-  ======================================================= */
+   DASHBOARD
+======================================================= */
 
   const openRepositoryDashboard = useCallback(
-    (
-        dashboard: RepositoryDashboardResponse,
-    ) => {
-        setSelectedRepositoryDashboard(
-            dashboard,
-        );
-    },
-    [],
-    );
-
-    const closeRepositoryDashboard = useCallback(
-    () => {
-        setSelectedRepositoryDashboard(
-            null,
-        );
-    },
-    [],
-    );
-
-  const updateAssistantMessage = useCallback(
-    (
-      messageId: string,
-      updater: (message: ChatMessage) => ChatMessage,
-    ): void => {
-      setMessages((currentMessages) => {
-        console.log("Updating message:", messageId);
-
-        return currentMessages.map((message) => {
-          if (message.id === messageId) {
-            console.log("MATCH FOUND:", message.id);
-            return updater(message);
-          }
-
-          return message;
-        });
-      });
+    (dashboard: RepositoryDashboardResponse) => {
+      setSelectedRepositoryDashboard(dashboard);
     },
     [],
   );
-  
+
+  const closeRepositoryDashboard = useCallback(() => {
+    setSelectedRepositoryDashboard(null);
+  }, []);
+
+  /* =======================================================
+   UPDATE ASSISTANT MESSAGE
+======================================================= */
+
+  const updateAssistantMessage = useCallback(
+    (messageId: string, updater: (message: ChatMessage) => ChatMessage) => {
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === messageId ? updater(message) : message,
+        ),
+      );
+    },
+    [],
+  );
+
+  /* =======================================================
+   REPOSITORY POLLING
+======================================================= */
 
   const startRepositoryPolling = useCallback(
     (repositoryId: string, messageId: string) => {
       const interval = setInterval(async () => {
         try {
-          const repositoryStatus =
-            await repositoryApi.getRepositoryStatus(repositoryId);
+          const status = await repositoryApi.getRepositoryStatus(repositoryId);
+
+          const repositoryStatus = status.status.toLowerCase();
 
           updateAssistantMessage(messageId, (message) => ({
             ...message,
+
             repository: message.repository
               ? {
                   ...message.repository,
+
                   status:
-                    repositoryStatus.status === "COMPLETED"
+                    repositoryStatus === "completed"
                       ? "completed"
-                      : repositoryStatus.status === "FAILED"
+                      : repositoryStatus === "failed"
                         ? "failed"
-                        : "cloning",
-                  progress: repositoryStatus.progress,
-                  message: repositoryStatus.currentStep,
+                        : repositoryStatus === "queued"
+                          ? "queued"
+                          : repositoryStatus === "indexing"
+                            ? "indexing"
+                            : repositoryStatus === "embedding"
+                              ? "embedding"
+                              : "cloning",
+
+                  progress: status.progress,
+
+                  message: status.currentStep,
                 }
               : undefined,
           }));
 
-          if (
-            repositoryStatus.status === "COMPLETED" ||
-            repositoryStatus.status === "completed"
-          ) {
+          if (repositoryStatus === "completed") {
             const dashboard =
-              await repositoryApi.getRepositoryDashboard(repositoryId);
+              await repositoryApi.getRepositoryDashboard(
+                repositoryId,
+              );
 
-            updateAssistantMessage(messageId, (message) => ({
-              ...message,
+            updateAssistantMessage(
+              messageId,
+              (message) => ({
+                ...message,
 
-              repository: message.repository
-                ? {
-                    ...message.repository,
+                repository: message.repository
+                  ? {
+                      ...message.repository,
 
-                    status: "completed",
+                      status: "completed",
 
-                    progress: 100,
+                      progress: 100,
 
-                    message: "Repository analyzed successfully.",
+                      message:
+                        "Repository analyzed successfully.",
 
-                    dashboard: dashboard,
-                  }
-                : undefined,
-            }));
+                      dashboard,
+                    }
+                  : undefined,
+              }),
+            );
 
-            setSelectedRepositoryDashboard(dashboard);
+            // setSelectedRepositoryDashboard(
+            //   dashboard,
+            // );
 
             clearInterval(interval);
 
-            repositoryPollingRef.current.delete(repositoryId);
+            repositoryPollingRef.current.delete(
+              repositoryId,
+            );
+
+            // Refresh conversation history so the
+            // repository card comes from the backend
+            if (activeSessionIdRef.current) {
+              loadSessions().catch(console.error);
+            }
 
             return;
           }
 
-          if (
-            repositoryStatus.status === "FAILED" ||
-            repositoryStatus.status === "failed"
-          ) {
+          if (repositoryStatus === "failed") {
             clearInterval(interval);
+
             repositoryPollingRef.current.delete(repositoryId);
-            return;
           }
         } catch (error) {
           console.error("Repository polling failed", error);
 
           clearInterval(interval);
+
           repositoryPollingRef.current.delete(repositoryId);
         }
       }, 2000);
@@ -361,15 +363,16 @@ export const useChat = () => {
   );
 
   /* =======================================================
-   
-  ======================================================= */
+   KEEP ACTIVE SESSION REF UPDATED
+======================================================= */
+
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
 
   /* =======================================================
-     LOAD SESSIONS
-  ======================================================= */
+   LOAD SESSIONS
+======================================================= */
 
   const loadSessions = useCallback(async (): Promise<void> => {
     setIsLoadingSessions(true);
@@ -388,16 +391,16 @@ export const useChat = () => {
   }, []);
 
   /* =======================================================
-    INITIAL SESSION LOAD
-  ======================================================= */
+   INITIAL LOAD
+======================================================= */
 
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
 
   /* =======================================================
-     NEW CHAT
-  ======================================================= */
+   NEW CHAT
+======================================================= */
 
   const startNewChat = useCallback(() => {
     stop();
@@ -412,6 +415,8 @@ export const useChat = () => {
 
     setMessages([]);
 
+    setSelectedRepositoryDashboard(null);
+
     setAttachments([]);
 
     setStreamStatus(null);
@@ -422,8 +427,8 @@ export const useChat = () => {
   }, [stop]);
 
   /* =======================================================
-     SELECT SESSION
-  ======================================================= */
+   SELECT SESSION
+======================================================= */
 
   const selectSession = useCallback(
     async (sessionId: string): Promise<void> => {
@@ -450,17 +455,20 @@ export const useChat = () => {
       try {
         const history = await chatApi.getConversationMessages(sessionId);
 
+        console.log("==========");
+        console.log("Session:", sessionId);
+        console.log("History:", history);
+        console.log("History length:", history.length);
+        console.log("==========");
+
         const mappedMessages: ChatMessage[] = await Promise.all(
-          history.map(async (message) => {
-            let repository;
+          history.map(async (message): Promise<ChatMessage> => {
+            let repository: ChatMessage["repository"];
 
             const metadata = message.message_metadata;
 
-            if (
-              metadata?.repository_used &&
-              metadata.repository
-            ) {
-              let dashboard;
+            if (metadata?.repository_used && metadata.repository) {
+              let dashboard: RepositoryDashboardResponse | undefined;
 
               try {
                 dashboard = await repositoryApi.getRepositoryDashboard(
@@ -471,59 +479,58 @@ export const useChat = () => {
               }
 
               repository = {
-                  repositoryId: metadata.repository.id,
-                  repositoryName: metadata.repository.name,
-                  repositoryUrl: metadata.repository.url,
+                repositoryId: metadata.repository.id,
 
-                  sourceType:
-                  (
-                      metadata.repository.source_type ??
-                      "github"
-                  ) as
-                      | "github"
-                      | "gitlab"
-                      | "bitbucket"
-                      | "azure",
+                repositoryName: metadata.repository.name,
 
-                  status: metadata.repository.status as any,
+                repositoryUrl: metadata.repository.url,
 
-                  progress:
-                    metadata.repository.status === "completed"
-                      ? 100
-                      : 0,
+                sourceType: (metadata.repository.source_type ?? "github") as
+                  | "github"
+                  | "gitlab"
+                  | "bitbucket"
+                  | "azure",
 
-                  message:
-                    metadata.repository.status === "completed"
-                      ? "Repository analyzed successfully."
-                      : metadata.repository.status,
+                status:
+                  metadata.repository.status === "completed"
+                    ? "completed"
+                    : metadata.repository.status === "failed"
+                      ? "failed"
+                      : metadata.repository.status === "indexing"
+                        ? "indexing"
+                        : metadata.repository.status === "embedding"
+                          ? "embedding"
+                          : metadata.repository.status === "queued"
+                            ? "queued"
+                            : "cloning",
 
-                  dashboard: dashboard,
+                progress: metadata.repository.status === "completed" ? 100 : 0,
+
+                message:
+                  metadata.repository.status === "completed"
+                    ? "Repository analyzed successfully."
+                    : metadata.repository.status,
+
+                dashboard,
               };
             }
 
             return {
               id: String(message.id),
 
-              role:
-                message.role === "assistant"
-                  ? "assistant"
-                  : message.role === "system"
-                  ? "system"
-                  : "user",
+              role: message.role,
 
               content: message.content,
 
-              status: "completed",
+              status: "completed" as ChatMessageStatus,
+
+              createdAt: message.created_at ?? new Date().toISOString(),
 
               sources: message.sources ?? [],
 
-              createdAt:
-                message.created_at ??
-                new Date().toISOString(),
-
-              messageType: repository
+              messageType: (repository
                 ? "repository"
-                : "text",
+                : "text") as ChatMessage["messageType"],
 
               repository,
 
@@ -537,6 +544,43 @@ export const useChat = () => {
         }
 
         setMessages(mappedMessages);
+
+        /* -----------------------------------------
+          Restore Repository Dashboard
+        ----------------------------------------- */
+
+        setSelectedRepositoryDashboard(null);
+
+        /* -----------------------------------------
+          Resume Repository Polling
+        ----------------------------------------- */
+
+        mappedMessages.forEach((message) => {
+          if (
+            message.repository &&
+            message.repository.status !==
+              "completed" &&
+            message.repository.status !==
+              "failed"
+          ) {
+            if (
+              !repositoryPollingRef.current.has(
+                message.repository.repositoryId,
+              )
+            ) {
+              startRepositoryPolling(
+                message.repository.repositoryId,
+                message.id,
+              );
+            }
+          }
+        });
+
+        console.log(
+          "Messages after mapping:",
+          mappedMessages,
+        );
+
       } catch (requestError) {
         if (activeSessionIdRef.current === sessionId) {
           setError(getErrorMessage(requestError));
@@ -547,12 +591,16 @@ export const useChat = () => {
         }
       }
     },
-    [isSending, stop],
+    [
+      isSending,
+      stop,
+      startRepositoryPolling,
+    ]
   );
 
-  /* =======================================================
-    ENSURE SESSION
-  ======================================================= */
+  /* ======================================================
+   ENSURE SESSION
+======================================================= */
 
   const ensureSession = useCallback(async (): Promise<string> => {
     if (activeSessionIdRef.current) {
@@ -582,51 +630,51 @@ export const useChat = () => {
   ======================================================= */
 
   const handleRepositoryAnalysis = useCallback(
-    async (
-      repository: ReturnType<typeof detectRepository>,
-      question: string,
-    ): Promise<void> => {
+    async (repository: ReturnType<typeof detectRepository>): Promise<void> => {
       try {
         setError(null);
         setIsSending(true);
 
         const sessionId = await ensureSession();
 
-        // Keep for future repository conversations
-        void sessionId;
-
         const response = await repositoryApi.createRepository({
           repositoryUrl: repository.repositoryUrl!,
+          conversationId: sessionId,
+          sourceType: repository.sourceType,
         });
 
-        const dashboard = await repositoryApi.getRepositoryDashboard(
-          response.repositoryId,
-        ).catch(() => undefined);
-
-        const userMessage = createMessage("user", question, "completed");
-
-        const repositoryMessage = createRepositoryMessage({
-            repositoryId: response.repositoryId,
-            repositoryName: response.name,
-            repositoryUrl: repository.repositoryUrl!,
-            sourceType: repository.sourceType!,
-            status: "queued",
-            progress: 0,
-            message: "Repository upload started...",
-            dashboard: dashboard,
+        // Persist repository message
+        await chatApi.sendMessage({
+          conversation_id: sessionId,
+          message: repository.repositoryUrl!,
+          repository_id: response.repositoryId,
         });
 
-        console.log(
-          "Repository created:",
-          response.repositoryId,
-        );
+        const assistantMessage = createRepositoryMessage({
+          repositoryId: response.repositoryId,
+          repositoryName: response.name,
+          repositoryUrl: repository.repositoryUrl!,
+          sourceType: repository.sourceType!,
+          status: "queued",
+          progress: 0,
+          message: "Repository analysis started...",
+        });
 
-        setMessages((current) => [...current, userMessage, repositoryMessage]);
+        setMessages((current) => {
+          const exists = current.some(
+            (m) =>
+              m.repository?.repositoryId ===
+              response.repositoryId,
+          );
 
-        startRepositoryPolling(
-          response.repositoryId,
-          repositoryMessage.id,
-        );
+          if (exists) {
+            return current;
+          }
+
+          return [...current, assistantMessage];
+        });
+
+        startRepositoryPolling(response.repositoryId, assistantMessage.id);
 
         await loadSessions();
       } catch (error) {
@@ -639,7 +687,7 @@ export const useChat = () => {
   );
 
   /* =======================================================
-     UPLOAD CHAT ATTACHMENT
+   UPLOAD ATTACHMENT
   ======================================================= */
 
   const uploadAttachment = useCallback(async (file: File): Promise<void> => {
@@ -659,23 +707,19 @@ export const useChat = () => {
     try {
       const response = await documentApi.upload(file);
 
-      const documentId = response.id;
-
       setAttachments((currentAttachments) =>
         currentAttachments.map((item) =>
           item.localId === attachment.localId
             ? {
                 ...item,
-                documentId,
+                documentId: response.id,
                 status: "ready",
                 message: response.message,
-                error: undefined,
               }
             : item,
         ),
       );
     } catch (requestError) {
-      // Duplicate document
       if (
         requestError instanceof DocumentApiError &&
         requestError.status === 409
@@ -711,8 +755,8 @@ export const useChat = () => {
   }, []);
 
   /* =======================================================
-     REMOVE CHAT ATTACHMENT
-  ======================================================= */
+   REMOVE ATTACHMENT
+======================================================= */
 
   const removeAttachment = useCallback((localId: string): void => {
     setAttachments((currentAttachments) =>
@@ -721,16 +765,16 @@ export const useChat = () => {
   }, []);
 
   /* =======================================================
-     CLEAR CHAT ATTACHMENTS
-  ======================================================= */
+   CLEAR ATTACHMENTS
+======================================================= */
 
   const clearAttachments = useCallback(() => {
     setAttachments([]);
   }, []);
 
   /* =======================================================
-     SEND MESSAGE
-  ======================================================= */
+   SEND MESSAGE
+======================================================= */
 
   const sendMessage = useCallback(
     async (
@@ -745,13 +789,21 @@ export const useChat = () => {
         return;
       }
 
+      /* -----------------------------------------------
+       Repository Detection
+    ------------------------------------------------ */
+
       const repository = detectRepository(question);
 
       if (repository.isRepository) {
-        await handleRepositoryAnalysis(repository, question);
+        await handleRepositoryAnalysis(repository);
 
         return;
       }
+
+      /* -----------------------------------------------
+       Attachment Validation
+    ------------------------------------------------ */
 
       if (hasUploadingAttachments(attachments)) {
         setError("Please wait until all documents finish uploading.");
@@ -776,6 +828,7 @@ export const useChat = () => {
       setStreamStatus(null);
 
       setIsSending(true);
+
       stop();
 
       let sessionId: string | null = null;
@@ -784,6 +837,7 @@ export const useChat = () => {
 
       const assistantMessage: ChatMessage = {
         ...createMessage("assistant", "", "processing"),
+
         originalQuestion: question,
       };
 
@@ -797,6 +851,12 @@ export const useChat = () => {
         const wasNewChat = activeSessionIdRef.current === null;
 
         sessionId = await ensureSession();
+
+        const activeRepository = [...messages]
+          .reverse()
+          .find(
+            (m) => m.repository,
+          )?.repository;
 
         if (wasNewChat) {
           const optimisticTitle = createOptimisticSessionTitle(question);
@@ -819,20 +879,25 @@ export const useChat = () => {
 
         await chatApi.streamMessage(
           {
-            conversation_id: sessionId,
-            message: question,
+              conversation_id: sessionId,
+
+              repository_id:
+                  activeRepository?.repositoryId,
+
+              message: question,
 
             document_ids: documentIds.length > 0 ? documentIds : undefined,
 
             web_search: options?.webSearch ?? webSearchEnabled,
           },
+
           {
             onStatus: (status: ChatStreamStatus) => {
               setStreamStatus(status);
 
               updateAssistantMessage(assistantMessage.id, (message) => ({
                 ...message,
-                status: "processing",
+                status: "processing" as ChatMessageStatus,
               }));
             },
 
@@ -840,7 +905,7 @@ export const useChat = () => {
               updateAssistantMessage(assistantMessage.id, (message) => ({
                 ...message,
                 content,
-                status: "streaming",
+                status: "streaming" as ChatMessageStatus,
               }));
             },
 
@@ -848,7 +913,7 @@ export const useChat = () => {
               updateAssistantMessage(assistantMessage.id, (message) => ({
                 ...message,
                 content: message.content + content,
-                status: "streaming",
+                status: "streaming" as ChatMessageStatus,
               }));
             },
 
@@ -858,65 +923,74 @@ export const useChat = () => {
                 sources,
               }));
             },
-            onMetadata: (metadata) => {
-              console.log("METADATA RECEIVED:", metadata);
 
-              updateAssistantMessage(
-                assistantMessage.id,
-                (message) => ({
-                  ...message,
+            onMetadata: async (metadata) => {
+              let dashboard: RepositoryDashboardResponse | undefined;
 
-                  documents_found: metadata.documents_found,
+              if (metadata.repository_used && metadata.repository) {
+                try {
+                  dashboard = await repositoryApi.getRepositoryDashboard(
+                    metadata.repository.id,
+                  );
+                } catch {
+                  dashboard = undefined;
+                }
+              }
 
-                  response_type: metadata.response_type,
+              updateAssistantMessage(assistantMessage.id, (message) => ({
+                ...message,
 
-                  actions: metadata.actions,
+                documents_found: metadata.documents_found,
 
-                  message_metadata: metadata,
+                response_type: metadata.response_type,
 
-                  messageType:
-                    metadata.repository_used
-                      ? "repository"
-                      : "text",
+                actions: metadata.actions,
 
-                  repository:
-                    metadata.repository_used &&
-                    metadata.repository
-                      ? {
-                          repositoryId:
-                            metadata.repository.id,
+                message_metadata: metadata,
 
-                          repositoryName:
-                            metadata.repository.name,
+                messageType: metadata.repository_used ? "repository" : "text",
 
-                          repositoryUrl:
-                            metadata.repository.url,
+                repository:
+                  metadata.repository_used && metadata.repository
+                    ? {
+                        repositoryId: metadata.repository.id,
 
-                          sourceType:
-                          (
-                              metadata.repository.source_type ??
-                              "github"
-                          ) as
-                              | "github"
-                              | "gitlab"
-                              | "bitbucket"
-                              | "azure",
+                        repositoryName: metadata.repository.name,
 
-                          status:
-                            metadata.repository.status as any,
+                        repositoryUrl: metadata.repository.url,
 
-                          progress:
-                            metadata.repository.status ===
-                            "completed"
-                              ? 100
-                              : 0,
+                        sourceType: (metadata.repository.source_type ??
+                          "github") as
+                          | "github"
+                          | "gitlab"
+                          | "bitbucket"
+                          | "azure",
 
-                          message:"Repository analyzed successfully.",
-                          dashboard: undefined,
-                        }
-                      : message.repository,
-                }),
-              );
+                        status:
+                          metadata.repository.status === "completed"
+                            ? "completed"
+                            : metadata.repository.status === "failed"
+                              ? "failed"
+                              : metadata.repository.status === "indexing"
+                                ? "indexing"
+                                : metadata.repository.status === "embedding"
+                                  ? "embedding"
+                                  : metadata.repository.status === "queued"
+                                    ? "queued"
+                                    : "cloning",
+
+                        progress:
+                          metadata.repository.status === "completed" ? 100 : 0,
+
+                        message:
+                          metadata.repository.status === "completed"
+                            ? "Repository analyzed successfully."
+                            : metadata.repository.status,
+
+                        dashboard,
+                      }
+                    : message.repository,
+              }));
             },
 
             onDone: () => {
@@ -929,7 +1003,7 @@ export const useChat = () => {
 
                 return {
                   ...message,
-                  status: "completed",
+                  status: "completed" as ChatMessageStatus,
                 };
               });
 
@@ -947,7 +1021,7 @@ export const useChat = () => {
 
               updateAssistantMessage(assistantMessage.id, (message) => ({
                 ...message,
-                status: "failed",
+                status: "failed" as ChatMessageStatus,
               }));
             },
           },
@@ -958,8 +1032,8 @@ export const useChat = () => {
 
         try {
           await loadSessions();
-        } catch (err) {
-          console.error("Failed to refresh conversations", err);
+        } catch (error) {
+          console.error("Failed to refresh conversations", error);
         }
       } catch (requestError) {
         if (
@@ -976,7 +1050,7 @@ export const useChat = () => {
         updateAssistantMessage(assistantMessage.id, (currentMessage) => ({
           ...currentMessage,
           content: currentMessage.content || message,
-          status: "failed",
+          status: "failed" as ChatMessageStatus,
         }));
       } finally {
         abortControllerRef.current = null;
@@ -988,12 +1062,14 @@ export const useChat = () => {
     },
     [
       attachments,
+      messages,
       webSearchEnabled,
       dispatch,
       ensureSession,
       isSending,
       loadSessions,
       updateAssistantMessage,
+      loadSessions,
       speak,
       stop,
       handleRepositoryAnalysis,
@@ -1001,8 +1077,8 @@ export const useChat = () => {
   );
 
   /* =======================================================
-     DELETE SESSION
-  ======================================================= */
+   DELETE SESSION
+======================================================= */
 
   const deleteSession = useCallback(
     async (sessionId: string): Promise<void> => {
@@ -1026,8 +1102,8 @@ export const useChat = () => {
   );
 
   /* =======================================================
-     RENAME SESSION
-  ======================================================= */
+   RENAME SESSION
+======================================================= */
 
   const renameSession = useCallback(
     async (sessionId: string, title: string): Promise<void> => {
@@ -1057,8 +1133,8 @@ export const useChat = () => {
   );
 
   /* =======================================================
-     STOP STREAM
-  ======================================================= */
+   STOP STREAMING
+======================================================= */
 
   const stopStreaming = useCallback(() => {
     stop();
@@ -1076,7 +1152,7 @@ export const useChat = () => {
         message.status === "processing" || message.status === "streaming"
           ? {
               ...message,
-              status: "failed",
+              status: "failed" as ChatMessageStatus,
             }
           : message,
       ),
@@ -1084,8 +1160,8 @@ export const useChat = () => {
   }, [stop]);
 
   /* =======================================================
-     CLEANUP
-  ======================================================= */
+   CLEANUP
+======================================================= */
 
   useEffect(() => {
     return () => {
@@ -1100,37 +1176,29 @@ export const useChat = () => {
   }, []);
 
   /* =======================================================
-   DEBUG
-  ======================================================= */
-
-  useEffect(() => {
-    console.log("MESSAGES STATE:", messages);
-  }, [messages]);
-
-  /* =======================================================
-     RETURN
-  ======================================================= */
+   RETURN
+======================================================= */
 
   return {
-    /* Session state */
+    /* Sessions */
 
     sessions,
 
     activeSessionId,
 
-    /* Message state */
+    /* Messages */
 
     messages,
 
-    /* Attachment state */
+    /* Attachments */
 
     attachments,
 
-    /* Stream state */
+    /* Repository */
 
-    streamStatus,
+    selectedRepositoryDashboard,
 
-    /* Loading state */
+    /* Loading */
 
     isLoadingSessions,
 
@@ -1138,9 +1206,13 @@ export const useChat = () => {
 
     isSending,
 
-    /* Error state */
+    /* Status */
+
+    streamStatus,
 
     error,
+
+    webSearchEnabled,
 
     /* Session actions */
 
@@ -1162,21 +1234,19 @@ export const useChat = () => {
 
     clearAttachments,
 
-    /* web search */
-
-    webSearchEnabled,
-
-    setWebSearchEnabled,
-
-    selectedRepositoryDashboard,
+    /* Repository actions */
 
     openRepositoryDashboard,
 
     closeRepositoryDashboard,
 
+    /* Chat actions */
+
     sendMessage,
 
     stopStreaming,
+
+    setWebSearchEnabled,
   };
 };
 

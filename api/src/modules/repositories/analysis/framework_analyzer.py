@@ -21,8 +21,11 @@ class FrameworkAnalysis:
 
 class FrameworkAnalyzer:
     """
-    Detect frameworks, libraries, databases, AI stacks,
-    ORMs and infrastructure technologies used in a repository.
+    Detect technologies used by a repository.
+
+    This analyzer is language-agnostic and detects
+    frameworks, databases, AI libraries, ORMs,
+    container technologies and build tools.
     """
 
     FRAMEWORK_KEYWORDS = {
@@ -116,6 +119,50 @@ class FrameworkAnalyzer:
         # -------------------------------------------------
         "Docker": ("docker",),
         "Kubernetes": ("kubernetes",),
+
+        # -----------------------------------------
+        # Frontend
+        # -----------------------------------------
+        "Svelte": ("svelte",),
+        "Nuxt": ("nuxt",),
+        "Remix": ("remix",),
+        "SolidJS": ("solid-js",),
+
+        # -----------------------------------------
+        # Mobile
+        # -----------------------------------------
+        "Flutter": ("flutter",),
+        "React Native": ("react-native",),
+        "Android": ("androidx",),
+        "iOS": ("swiftui",),
+
+        # -----------------------------------------
+        # Message Brokers
+        # -----------------------------------------
+        "RabbitMQ": ("rabbitmq",),
+        "Kafka": ("kafka",),
+
+        # -----------------------------------------
+        # Search
+        # -----------------------------------------
+        "Elasticsearch": ("elasticsearch",),
+        "OpenSearch": ("opensearch",),
+
+        # -----------------------------------------
+        # Cloud
+        # -----------------------------------------
+        "AWS": ("aws", "boto3"),
+        "Azure": ("azure",),
+        "Google Cloud": ("google.cloud",),
+
+        # -----------------------------------------
+        # Testing
+        # -----------------------------------------
+        "JUnit": ("junit",),
+        "PyTest": ("pytest",),
+        "Jest": ("jest",),
+        "Cypress": ("cypress",),
+        "Playwright": ("playwright",),
     }
 
     CONFIG_FILES = {
@@ -143,6 +190,28 @@ class FrameworkAnalyzer:
         "dockerfile",
         "docker-compose.yml",
         "docker-compose.yaml",
+
+        ".env",
+        ".env.example",
+
+        "pnpm-workspace.yaml",
+
+        "vite.config.ts",
+        "vite.config.js",
+
+        "webpack.config.js",
+
+        "tsconfig.json",
+
+        "next.config.js",
+
+        "nuxt.config.ts",
+
+        "angular.json",
+
+        "flutter.yaml",
+
+        "pubspec.yaml",
     }
 
     SUPPORTED_SUFFIXES = {
@@ -175,6 +244,22 @@ class FrameworkAnalyzer:
         "composer.json": "Composer",
         "package.json": "Node.js",
         "dockerfile": "Docker",
+        "vite.config.ts": "Vite",
+        "vite.config.js": "Vite",
+
+        "webpack.config.js": "Webpack",
+
+        "tsconfig.json": "TypeScript",
+
+        "next.config.js": "Next.js",
+
+        "angular.json": "Angular",
+
+        "pubspec.yaml": "Flutter",
+
+        "docker-compose.yml": "Docker Compose",
+
+        "docker-compose.yaml": "Docker Compose",
     }
 
     def analyze(

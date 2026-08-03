@@ -34,13 +34,25 @@ class MessageRepository:
         Persist a new message.
         """
 
+        print("\n========== MessageRepository.create ==========")
+        print("Conversation:", message.conversation_id)
+        print("Role:", message.role)
+        print("Content:", message.content[:100])
+
         self.db.add(message)
 
         try:
+            print("Flushing session...")
             self.db.flush()
             self.db.commit()
+            print("Commit successful")
             self.db.refresh(message)
-        except Exception:
+            print("Refresh successful")
+            print("Message ID:", message.id)
+            print("=============================================\n")
+            
+        except Exception as e:
+            print("DATABASE ERROR:", e)
             self.db.rollback()
             raise
 

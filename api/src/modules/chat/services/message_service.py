@@ -88,6 +88,10 @@ class MessageService:
         Store a user message.
         """
 
+        print("\n========== create_user_message ==========")
+        print("Conversation:", conversation_id)
+        print("Content:", content)
+
         message = Message(
             conversation_id=conversation_id,
             role=MessageRole.USER,
@@ -100,6 +104,9 @@ class MessageService:
         message = await self.repository.create(
             message
         )
+        print("✓ User message saved")
+        print("Message ID:", message.id)
+        print("========================================\n")
 
         logger.info(
             "User message created for conversation %s",
@@ -124,6 +131,10 @@ class MessageService:
         Store an assistant message.
         """
 
+        print("\n========== create_assistant_message ==========")
+        print("Conversation:", conversation_id)
+        print("Content length:", len(content))
+
         message = Message(
             conversation_id=conversation_id,
             role=MessageRole.ASSISTANT,
@@ -138,6 +149,9 @@ class MessageService:
         message = await self.repository.create(
             message
         )
+        print("✓ Assistant message saved")
+        print("Message ID:", message.id)
+        print("=============================================\n")
 
         logger.info(
             "Assistant message created for conversation %s",

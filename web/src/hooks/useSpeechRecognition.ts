@@ -8,7 +8,7 @@ import SpeechRecognitionService from "../utils/speechRecognition";
 
 import type {
   SpeechRecognitionOptions,
-  SpeechRecognitionResult,
+  SpeechRecognitionTranscript,
 } from "../types/speechRecognition.types";
 
 export const useSpeechRecognition = (
@@ -20,8 +20,10 @@ export const useSpeechRecognition = (
   const [transcript, setTranscript] =
     useState("");
 
-  const [interimTranscript, setInterimTranscript] =
-    useState("");
+  const [
+    interimTranscript,
+    setInterimTranscript,
+  ] = useState("");
 
   const [error, setError] =
     useState<string | null>(null);
@@ -55,23 +57,23 @@ export const useSpeechRecognition = (
         },
 
         onResult: (
-            result: SpeechRecognitionResult,
+          result: SpeechRecognitionTranscript,
         ) => {
-            if (result.isFinal) {
-                setTranscript((previous) =>
-                previous
-                    ? `${previous} ${result.transcript}`
-                    : result.transcript,
-                );
+          if (result.isFinal) {
+            setTranscript((previous) =>
+              previous
+                ? `${previous} ${result.transcript}`
+                : result.transcript,
+            );
 
-                setInterimTranscript("");
+            setInterimTranscript("");
 
-                SpeechRecognitionService.stop();
-            } else {
-                setInterimTranscript(
-                result.transcript,
-                );
-            }
+            SpeechRecognitionService.stop();
+          } else {
+            setInterimTranscript(
+              result.transcript,
+            );
+          }
         },
       },
       options,
@@ -82,11 +84,12 @@ export const useSpeechRecognition = (
     SpeechRecognitionService.stop();
   }, []);
 
-  const resetTranscript = useCallback(() => {
-    setTranscript("");
-    setInterimTranscript("");
-    setError(null);
-  }, []);
+  const resetTranscript =
+    useCallback(() => {
+      setTranscript("");
+      setInterimTranscript("");
+      setError(null);
+    }, []);
 
   useEffect(() => {
     return () => {
@@ -96,26 +99,18 @@ export const useSpeechRecognition = (
 
   return {
     supported,
-
     listening,
-
     transcript,
-
     interimTranscript,
-
     fullTranscript: [
-        transcript,
-        interimTranscript,
-        ]
-        .filter(Boolean)
-        .join(" "),
-
+      transcript,
+      interimTranscript,
+    ]
+      .filter(Boolean)
+      .join(" "),
     error,
-
     startListening,
-
     stopListening,
-
     resetTranscript,
   };
 };

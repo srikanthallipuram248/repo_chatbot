@@ -1,40 +1,23 @@
 import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 
-import {
-  Chip,
-  Divider,
-  Paper,
-  Stack,
-  Typography,
-} from "@mui/material";
+import Chip from "@mui/material/Chip";
+import Divider from "@mui/material/Divider";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
 
 import type {
   ArchitectureNode,
 } from "@/types/repository";
 
 interface RepositoryArchitectureProps {
-  architecture: ArchitectureNode[];
+  architecture?: ArchitectureNode[];
 }
 
 export default function RepositoryArchitecture({
-  architecture,
+  architecture = [],
 }: RepositoryArchitectureProps) {
-  const frameworks = architecture.filter(
-    (item) => item.type === "framework",
-  );
-
-  const modules = architecture.filter(
-    (item) => item.type === "module",
-  );
-
-  const technologies = architecture.filter(
-    (item) =>
-      item.type === "technology" ||
-      item.type === "database" ||
-      item.type === "library",
-  );
-
   return (
     <Paper
       elevation={0}
@@ -48,126 +31,64 @@ export default function RepositoryArchitecture({
       <Typography
         variant="h6"
         fontWeight={600}
-        mb={3}
+        sx={{ mb: 3 }}
       >
-        Architecture Overview
+        Repository Structure
       </Typography>
 
-      {/* Frameworks */}
-
-      <Stack spacing={2}>
-        {frameworks.length === 0 ? (
+      {architecture.length === 0 ? (
+        <Typography
+          variant="body2"
+          color="text.secondary"
+        >
+          No repository structure available.
+        </Typography>
+      ) : (
+        <>
           <Typography
-            variant="body2"
+            variant="subtitle2"
             color="text.secondary"
+            sx={{ mb: 2 }}
           >
-            No frameworks detected.
+            Top Level Directories
           </Typography>
-        ) : (
-          frameworks.map((framework, index) => (
-            <Stack
-              key={framework.id}
-              spacing={1}
-              sx={{
-                alignItems: "center",
-              }}
-            >
+
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{
+              flexWrap: "wrap",
+            }}
+          >
+            {architecture.map((directory) => (
               <Chip
-                icon={<AccountTreeOutlinedIcon />}
-                label={framework.name}
+                key={directory.id}
+                icon={<FolderOutlinedIcon />}
+                label={directory.name}
                 color="primary"
                 variant="outlined"
               />
+            ))}
+          </Stack>
 
-              {index !== frameworks.length - 1 && (
-                <Typography
-                  color="text.secondary"
-                  fontSize={20}
-                >
-                  ↓
-                </Typography>
-              )}
-            </Stack>
-          ))
-        )}
-      </Stack>
+          <Divider sx={{ my: 3 }} />
 
-      <Divider sx={{ my: 4 }} />
-
-      {/* Modules */}
-
-      <Typography
-        variant="subtitle1"
-        fontWeight={600}
-        mb={2}
-      >
-        Repository Modules
-      </Typography>
-
-      <Stack
-        direction="row"
-        spacing={1}
-        useFlexGap
-        sx={{
-          flexWrap: "wrap",
-        }}
-      >
-        {modules.length === 0 ? (
-          <Typography
-            variant="body2"
-            color="text.secondary"
+          <Stack
+            direction="row"
+            spacing={2}
+            sx={{
+              flexWrap: "wrap",
+            }}
           >
-            No modules detected.
-          </Typography>
-        ) : (
-          modules.map((module) => (
             <Chip
-              key={module.id}
-              icon={<CheckCircleOutlinedIcon />}
-              label={module.name}
+              icon={<AccountTreeOutlinedIcon />}
+              label={`${architecture.length} Top Level Directories`}
               color="success"
-              variant="outlined"
             />
-          ))
-        )}
-      </Stack>
-
-      <Divider sx={{ my: 4 }} />
-
-      {/* Technologies */}
-
-      <Typography
-        variant="subtitle1"
-        fontWeight={600}
-        mb={2}
-      >
-        Technology Stack
-      </Typography>
-
-      <Stack
-        direction="row"
-        spacing={1}
-        useFlexGap
-        sx={{
-          flexWrap: "wrap",
-        }}
-      >
-        {technologies.length === 0 ? (
-          <Typography
-            variant="body2"
-            color="text.secondary"
-          >
-            No technologies detected.
-          </Typography>
-        ) : (
-          technologies.map((tech) => (
-            <Chip
-              key={tech.id}
-              label={tech.name}
-            />
-          ))
-        )}
-      </Stack>
+          </Stack>
+        </>
+      )}
     </Paper>
   );
 }

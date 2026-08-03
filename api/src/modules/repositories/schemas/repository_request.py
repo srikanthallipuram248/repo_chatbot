@@ -1,4 +1,7 @@
-from pydantic import BaseModel, HttpUrl
+from uuid import UUID
+
+from pydantic import BaseModel
+from pydantic import HttpUrl
 
 
 class RepositoryRequest(BaseModel):
@@ -7,3 +10,5 @@ class RepositoryRequest(BaseModel):
     """
 
     source_url: HttpUrl
+
+    conversation_id: UUID

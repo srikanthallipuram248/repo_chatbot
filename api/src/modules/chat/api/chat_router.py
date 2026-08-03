@@ -78,6 +78,10 @@ async def stream_chat(
 ) -> StreamingResponse:
 
     async def event_generator():
+        print("\n========== STREAM REQUEST ==========")
+        print("Conversation:", request.conversation_id)
+        print("Message:", request.message)
+        print("====================================\n")
 
         logger.debug("Chat stream started.")
 

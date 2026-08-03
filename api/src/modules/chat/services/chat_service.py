@@ -97,6 +97,23 @@ class ChatService:
             web_search=web_search,
         )
 
+        # -----------------------------------------------------
+        # Save repository assistant response immediately
+        # -----------------------------------------------------
+
+        if (
+            result.metadata
+            and result.metadata.get("repository_used")
+        ):
+            await self._save_assistant_message(
+                conversation_id=conversation_id,
+                content=result.answer,
+                sources=[],
+                message_metadata=result.metadata,
+            )
+
+            return result
+
         logger.info(
             "Conversation %s completed | sources=%d",
             conversation_id,
@@ -107,12 +124,16 @@ class ChatService:
         # Save Assistant Message
         # -----------------------------------------------------
 
-        await self._save_assistant_message(
-            conversation_id=conversation_id,
-            content=result.answer or "",
-            sources=result.sources,
-            message_metadata=result.metadata,
-        )
+        if not (
+            result.metadata
+            and result.metadata.get("repository_used")
+        ):
+            await self._save_assistant_message(
+                conversation_id=conversation_id,
+                content=result.answer or "",
+                sources=result.sources,
+                message_metadata=result.metadata,
+            )
         
         return result
 
@@ -206,25 +227,38 @@ class ChatService:
         Validate conversation, update title,
         save user message and load history.
         """
+        print("\n========== _prepare_chat START ==========")
+        print("Conversation ID:", conversation_id)
+        print("User ID:", user_id)
+        print("Question:", question)
+        print("=========================================\n")
 
         conversation = await self.conversation_service.get_by_id(
             conversation_id=conversation_id,
             user_id=user_id,
         )
+        print("✓ Conversation found:", conversation.id)
 
         await self.conversation_service.update_title(
             conversation=conversation,
             question=question,
         )
+        print("✓ Conversation title updated")
+
+        print("Calling create_user_message()...")
 
         await self.message_service.create_user_message(
             conversation_id=conversation_id,
             content=question,
         )
 
+        print("✓ create_user_message() finished")
+
         history = await self.memory.get_history(
             conversation_id
         )
+        print("History loaded:", len(history))
+        print("========== _prepare_chat END ==========\n")
 
         return history
 

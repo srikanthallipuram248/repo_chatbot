@@ -181,6 +181,7 @@ class StatisticsAnalyzer:
             except OSError:
                 continue
 
+
         classes = sum(
             len(module.classes)
             for module in parsed_modules

@@ -1,3 +1,5 @@
+# conversation_model.py
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -31,29 +33,17 @@ class Conversation(Base):
 
     __tablename__ = "conversations"
 
-    # ======================================================
-    # Primary Key
-    # ======================================================
-
     id: Mapped[str] = mapped_column(
         String(36),
         primary_key=True,
         default=lambda: str(uuid4()),
     )
 
-    # ======================================================
-    # Conversation Information
-    # ======================================================
-
     title: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
         default="New Conversation",
     )
-
-    # ======================================================
-    # Foreign Keys
-    # ======================================================
 
     user_id: Mapped[int] = mapped_column(
         Integer,
@@ -64,10 +54,6 @@ class Conversation(Base):
         nullable=False,
         index=True,
     )
-
-    # ======================================================
-    # Audit
-    # ======================================================
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -83,10 +69,6 @@ class Conversation(Base):
         nullable=False,
         index=True,
     )
-
-    # ======================================================
-    # Relationships
-    # ======================================================
 
     user: Mapped["User"] = relationship(
         "User",

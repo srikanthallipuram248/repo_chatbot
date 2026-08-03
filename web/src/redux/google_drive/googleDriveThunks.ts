@@ -1,5 +1,5 @@
 import { createAsyncThunk } from "@reduxjs/toolkit";
-import { googleDriveApi } from "../../api/googleDriveApi";
+import googleDriveApi from "../../api/googleDriveApi";
 
 // --------------------
 // Login

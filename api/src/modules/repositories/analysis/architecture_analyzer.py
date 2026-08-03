@@ -38,6 +38,14 @@ class ArchitectureAnalysis:
 
     has_configuration_directory: bool
 
+    monorepo: bool
+
+    layered_structure: bool
+
+    package_manager_directories: list[str]
+
+    root_directories: int
+
 
 class ArchitectureAnalyzer:
     """
@@ -71,6 +79,20 @@ class ArchitectureAnalyzer:
         "configs",
         ".github",
         ".gitlab",
+    }
+
+    PACKAGE_MANAGER_DIRS = {
+        "node_modules",
+        "vendor",
+        ".venv",
+        "venv",
+        "__pycache__",
+        ".gradle",
+        "target",
+        "build",
+        "dist",
+        "bin",
+        "obj",
     }
 
     def analyze(
@@ -118,6 +140,22 @@ class ArchitectureAnalyzer:
             for name in top_level
         }
 
+        package_manager_directories = sorted(
+            names & self.PACKAGE_MANAGER_DIRS
+        )
+
+        monorepo = (
+            {"apps", "packages"}.issubset(names)
+            or {"services", "packages"}.issubset(names)
+        )
+
+        layered_structure = bool(
+            names & self.SOURCE_DIRS
+        ) and (
+            bool(names & self.TEST_DIRS)
+            or bool(names & self.CONFIG_DIRS)
+        )
+
         analysis = ArchitectureAnalysis(
             architecture=self._detect_architecture(
                 names,
@@ -140,6 +178,13 @@ class ArchitectureAnalyzer:
             has_configuration_directory=bool(
                 names & self.CONFIG_DIRS
             ),
+            monorepo=monorepo,
+
+            layered_structure=layered_structure,
+
+            package_manager_directories=package_manager_directories,
+
+            root_directories=len(top_level),
         )
 
         logger.info(
@@ -253,8 +298,26 @@ class ArchitectureAnalyzer:
         }.issubset(names):
             return "Client-Server"
 
+        if {
+            "apps",
+            "packages",
+        }.issubset(names):
+            return "Monorepo"
+
+        if {
+            "services",
+            "gateway",
+        }.issubset(names):
+            return "Microservices"
+
         if "services" in names:
             return "Service-Oriented"
+
+        if {
+            "src",
+            "config",
+        }.issubset(names):
+            return "Layered"
 
         if "src" in names:
             return "Source-Based"

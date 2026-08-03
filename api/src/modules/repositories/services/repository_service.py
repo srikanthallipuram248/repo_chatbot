@@ -4,7 +4,6 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 from sqlalchemy.orm import Session
-
 from src.modules.repositories.enums.repository_status import (
     RepositoryStatus,
 )
@@ -25,6 +24,10 @@ from src.modules.repositories.services.source_detector import (
 )
 
 
+
+
+
+
 class RepositoryService:
     """
     Service responsible for repository lifecycle operations.
@@ -35,6 +38,7 @@ class RepositoryService:
         db: Session,
     ):
         self.repository_repository = RepositoryRepository(db)
+
 
     def create_repository(
         self,
@@ -64,9 +68,11 @@ class RepositoryService:
             status=RepositoryStatus.PENDING.value,
         )
 
-        return self.repository_repository.create(
+        repository = self.repository_repository.create(
             repository,
         )
+
+        return repository
 
     def list_repositories(
         self,

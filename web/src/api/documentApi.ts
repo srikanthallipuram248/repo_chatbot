@@ -1,18 +1,20 @@
-import apiClient, { getAccessToken } from "./apiClient";
+import { getAccessToken } from "./apiClient";
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL ??
   "http://localhost:8000/api/v1";
 
+/* ======================================================
+   TYPES
+====================================================== */
+
 export interface DocumentUploadResponse {
   id: number;
-
   message: string;
-
   processing_status: string;
 }
 
-export interface DocumentListItem {
+export interface DocumentItem {
   id: number;
   title: string;
   file_name: string;
@@ -28,6 +30,10 @@ export interface DocumentDetails {
   created_at: string;
   chunks: number;
 }
+
+/* ======================================================
+   ERROR
+====================================================== */
 
 export class DocumentApiError extends Error {
   status: number;
@@ -46,16 +52,18 @@ export class DocumentApiError extends Error {
   }
 }
 
+/* ======================================================
+   HELPERS
+====================================================== */
+
 function getAuthHeaders(): HeadersInit {
   const token = getAccessToken();
 
-  if (!token) {
-    return {};
-  }
-
-  return {
-    Authorization: `Bearer ${token}`,
-  };
+  return token
+    ? {
+        Authorization: `Bearer ${token}`,
+      }
+    : {};
 }
 
 async function parseJson(
@@ -102,7 +110,7 @@ function getErrorMessage(
 
     if (Array.isArray(record.detail)) {
       return record.detail
-        .map((x: any) => x.msg)
+        .map((item: any) => item.msg)
         .join(", ");
     }
   }
@@ -110,136 +118,155 @@ function getErrorMessage(
   return fallback;
 }
 
-export const documentApi = {
-  async upload(
-    file: File,
-    title?: string,
-  ): Promise<DocumentUploadResponse> {
-    const formData = new FormData();
+/* ======================================================
+   API
+====================================================== */
 
-    formData.append(
-      "title",
-      title ?? file.name,
-    );
+async function uploadDocument(
+  file: File,
+  onProgress?: (
+    progress: number,
+  ) => void,
+): Promise<DocumentUploadResponse> {
+  onProgress?.(0);
 
-    formData.append(
-      "file",
-      file,
-    );
+  const formData = new FormData();
 
-    const response = await fetch(
-      `${API_BASE_URL}/documents/upload`,
-      {
-        method: "POST",
-        headers: getAuthHeaders(),
-        body: formData,
-      },
-    );
+  formData.append(
+    "title",
+    file.name,
+  );
 
-    const data = await parseJson(response);
+  formData.append(
+    "file",
+    file,
+  );
 
-    if (!response.ok) {
-      console.log("Upload error:", data);
+  const response = await fetch(
+    `${API_BASE_URL}/documents/upload`,
+    {
+      method: "POST",
+      headers: getAuthHeaders(),
+      body: formData,
+    },
+  );
 
-      throw new DocumentApiError(
-        getErrorMessage(
-          data,
-          "Document upload failed.",
-        ),
-        response.status,
+  onProgress?.(100);
+
+  const data = await parseJson(response);
+
+  if (!response.ok) {
+    throw new DocumentApiError(
+      getErrorMessage(
         data,
-      );
-    }
-
-    return data as DocumentUploadResponse;
-  },
-
-  async list(): Promise<
-    DocumentListItem[]
-  > {
-    const response = await fetch(
-      `${API_BASE_URL}/documents`,
-      {
-        headers: getAuthHeaders(),
-      },
+        "Document upload failed.",
+      ),
+      response.status,
+      data,
     );
+  }
 
-    const data = await parseJson(
-      response,
-    );
+  return data as DocumentUploadResponse;
+}
 
-    if (!response.ok) {
-      throw new DocumentApiError(
-        getErrorMessage(
-          data,
-          "Unable to load documents.",
-        ),
-        response.status,
+async function getDocuments(): Promise<
+  DocumentItem[]
+> {
+  const response = await fetch(
+    `${API_BASE_URL}/documents`,
+    {
+      headers: getAuthHeaders(),
+    },
+  );
+
+  const data = await parseJson(response);
+
+  if (!response.ok) {
+    throw new DocumentApiError(
+      getErrorMessage(
         data,
-      );
-    }
-
-    const result =
-      data as {
-        documents?: DocumentListItem[];
-      };
-
-    return result.documents ?? [];
-  },
-
-  async getById(
-    id: number,
-  ): Promise<DocumentDetails> {
-    const response = await fetch(
-      `${API_BASE_URL}/documents/${id}`,
-      {
-        headers: getAuthHeaders(),
-      },
+        "Unable to load documents.",
+      ),
+      response.status,
+      data,
     );
+  }
 
-    const data = await parseJson(
-      response,
-    );
+  return (
+    (data as {
+      documents?: DocumentItem[];
+    }).documents ?? []
+  );
+}
 
-    if (!response.ok) {
-      throw new DocumentApiError(
-        getErrorMessage(
-          data,
-          "Unable to load document.",
-        ),
-        response.status,
+async function getDocument(
+  id: number,
+): Promise<DocumentDetails> {
+  const response = await fetch(
+    `${API_BASE_URL}/documents/${id}`,
+    {
+      headers: getAuthHeaders(),
+    },
+  );
+
+  const data = await parseJson(response);
+
+  if (!response.ok) {
+    throw new DocumentApiError(
+      getErrorMessage(
         data,
-      );
-    }
-
-    return data as DocumentDetails;
-  },
-
-  async delete(
-    id: number,
-  ): Promise<void> {
-    const response = await fetch(
-      `${API_BASE_URL}/documents/${id}`,
-      {
-        method: "DELETE",
-        headers: getAuthHeaders(),
-      },
+        "Unable to load document.",
+      ),
+      response.status,
+      data,
     );
+  }
 
-    if (!response.ok) {
-      const data =
-        await parseJson(response);
+  return data as DocumentDetails;
+}
 
-      throw new DocumentApiError(
-        getErrorMessage(
-          data,
-          "Unable to delete document.",
-        ),
-        response.status,
+async function deleteDocument(
+  id: number,
+): Promise<void> {
+  const response = await fetch(
+    `${API_BASE_URL}/documents/${id}`,
+    {
+      method: "DELETE",
+      headers: getAuthHeaders(),
+    },
+  );
+
+  if (!response.ok) {
+    const data =
+      await parseJson(response);
+
+    throw new DocumentApiError(
+      getErrorMessage(
         data,
-      );
-    }
-  },
+        "Unable to delete document.",
+      ),
+      response.status,
+      data,
+    );
+  }
+}
+
+/* ======================================================
+   DEFAULT EXPORT
+====================================================== */
+
+const documentApi = {
+  upload: uploadDocument,
+  list: getDocuments,
+  getById: getDocument,
+  delete: deleteDocument,
+};
+
+export {
+  uploadDocument,
+  getDocuments,
+  getDocument,
+  deleteDocument,
 };
 
 export default documentApi;

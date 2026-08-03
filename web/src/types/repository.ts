@@ -13,11 +13,30 @@ export interface RepositoryInfo {
 
 export interface RepositoryStats {
     files: number;
+
     linesOfCode: number;
+
     functions: number;
+
     classes: number;
+
     apis: number;
+
     tests: number;
+
+    controllers: number;
+
+    services: number;
+
+    models: number;
+
+    routes: number;
+
+    middlewares: number;
+
+    components: number;
+
+    views: number;
 }
 
 export interface LanguageDistribution {
@@ -35,10 +54,30 @@ export interface DirectorySummary {
 
 export interface HealthMetrics {
     overallScore: number;
+
     security: number;
+
     codeQuality: number;
+
     testCoverage: number;
+
     maintainability: number;
+
+    hasReadme?: boolean;
+
+    hasLicense?: boolean;
+
+    hasCi?: boolean;
+
+    hasDocker?: boolean;
+
+    hasGitignore?: boolean;
+
+    binaryFiles?: number;
+
+    averageFileSize?: number;
+
+    largestFileSize?: number;
 }
 
 export interface ArchitectureNode {

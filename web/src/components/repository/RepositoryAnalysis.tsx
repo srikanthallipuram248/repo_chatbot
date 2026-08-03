@@ -1,17 +1,13 @@
 import { useEffect, useState } from "react";
 
-import {
-  Box,
-  CircularProgress,
-  Grid,
-  Stack,
-} from "@mui/material";
+import Box from "@mui/material/Box";
+import CircularProgress from "@mui/material/CircularProgress";
+import Grid from "@mui/material/Grid";
+import Stack from "@mui/material/Stack";
 
 import repositoryApi from "@/api/repositoryApi";
 
-import type {
-  RepositoryAnalysisData,
-} from "@/types/repository";
+import type { RepositoryAnalysisData } from "@/types/repository";
 
 import RepositoryArchitecture from "./RepositoryArchitecture";
 import RepositoryHeader from "./RepositoryHeader";
@@ -30,15 +26,10 @@ interface RepositoryAnalysisProps {
 export default function RepositoryAnalysis({
   repositoryId,
 }: RepositoryAnalysisProps) {
-  const [
-    repository,
-    setRepository,
-  ] = useState<RepositoryAnalysisData | null>(null);
+  const [repository, setRepository] =
+    useState<RepositoryAnalysisData | null>(null);
 
-  const [
-    loading,
-    setLoading,
-  ] = useState(true);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const loadRepository = async () => {
@@ -55,81 +46,110 @@ export default function RepositoryAnalysis({
             branch:
               dashboard.repository.branch ?? "",
             commit: "",
-            language: Object.keys(
-              dashboard.languages,
-            )[0] ?? "",
+            language:
+              dashboard.languages.primary_language ??
+              "",
             isPrivate: false,
             url: dashboard.repository.url,
             description:
-              dashboard.summary,
+              dashboard.summary ??
+              "No description available",
             owner: "",
             updatedAt: "",
           },
 
           stats: {
             files:
-              dashboard.statistics
-                ?.total_files ?? 0,
+              dashboard.statistics.total_files ?? 0,
 
             linesOfCode:
-              dashboard.statistics
-                ?.total_lines ?? 0,
+              dashboard.statistics.total_lines ?? 0,
 
             functions:
-              dashboard.statistics
-                ?.total_functions ?? 0,
+              dashboard.statistics.total_functions ?? 0,
 
             classes:
-              dashboard.statistics
-                ?.total_classes ?? 0,
+              dashboard.statistics.total_classes ?? 0,
 
-            apis: 0,
+            apis:
+              dashboard.statistics.total_apis ?? 0,
 
-            tests: 0,
+            tests:
+              dashboard.statistics.test_files ?? 0,
+
+            controllers:
+              dashboard.statistics.controllers ?? 0,
+
+            services:
+              dashboard.statistics.services ?? 0,
+
+            models:
+              dashboard.statistics.models ?? 0,
+
+            routes:
+              dashboard.statistics.routes ?? 0,
+
+            middlewares:
+              dashboard.statistics.middlewares ?? 0,
+
+            components:
+              dashboard.statistics.components ?? 0,
+
+            views:
+              dashboard.statistics.views ?? 0,
           },
 
-          languages: Object.entries(
-            dashboard.languages ?? {},
-          ).map(
-            ([
-              language,
-              percentage,
-            ]) => ({
-              language,
-              percentage:
-                Number(
-                  percentage,
-                ),
-            }),
-          ),
+          languages:
+            dashboard.languages.languages.map(
+              (item) => ({
+                language: item.language,
+                files: item.files,
+                percentage:
+                  item.percentage,
+              }),
+            ),
 
-          directories: [],
-
-          architecture:
+          directories: Object.entries(
             dashboard.architecture
-              ?.modules?.map(
-                (
-                  module,
-                  index,
-                ) => ({
-                  id: `${index}`,
-                  name: module,
-                  type: "module",
-                }),
-              ) ?? [],
+              .largest_directories,
+          ).map(([path, fileCount]) => ({
+            path,
+            fileCount,
+          })),
+
+          /*
+           * ArchitectureAnalyzer currently doesn't
+           * return modules.
+           * Leave this empty until backend adds them.
+           */
+          architecture: [],
 
           health: {
-            overallScore:
-              dashboard.health
-                ?.score ?? 0,
+            overallScore: dashboard.health.health_score,
 
-            security: 0,
+            security: dashboard.health.health_score,
 
-            codeQuality: 0,
+            codeQuality: dashboard.health.documentation_coverage,
 
             testCoverage: 0,
 
-            maintainability: 0,
+            maintainability: dashboard.health.health_score,
+
+            hasReadme: dashboard.health.has_readme,
+
+            hasLicense: dashboard.health.has_license,
+
+            hasCi: dashboard.health.has_ci,
+
+            hasDocker: dashboard.health.has_docker,
+
+            hasGitignore: dashboard.health.has_gitignore,
+
+            binaryFiles: dashboard.health.binary_files,
+
+            averageFileSize: dashboard.health.average_file_size,
+
+            largestFileSize: dashboard.health.largest_file_size,
           },
 
           recentFiles: [],
@@ -137,38 +157,34 @@ export default function RepositoryAnalysis({
           quickActions: [
             {
               id: "architecture",
-              title:
-                "Explain Architecture",
+              title: "Explain Architecture",
               prompt:
                 "Explain this repository architecture",
-              type:
-                "architecture",
+              type: "architecture",
             },
             {
               id: "api",
-              title:
-                "List APIs",
+              title: "List APIs",
               prompt:
                 "List all APIs in this repository",
               type: "api",
             },
             {
               id: "security",
-              title:
-                "Security Review",
+              title: "Security Review",
               prompt:
                 "Review repository security",
-              type:
-                "security",
+              type: "security",
             },
           ],
         };
 
-        setRepository(
-          repositoryData,
-        );
+        setRepository(repositoryData);
       } catch (error) {
-        console.error(error);
+        console.error(
+          "Failed to load repository:",
+          error,
+        );
       } finally {
         setLoading(false);
       }
@@ -198,9 +214,7 @@ export default function RepositoryAnalysis({
   return (
     <Stack spacing={3}>
       <RepositoryHeader
-        repository={
-          repository.repository
-        }
+        repository={repository.repository}
       />
 
       <RepositoryStats
@@ -211,12 +225,7 @@ export default function RepositoryAnalysis({
         container
         spacing={3}
       >
-        <Grid
-          size={{
-            xs: 12,
-            lg: 8,
-          }}
-        >
+        <Grid size={{ xs: 12, lg: 4 }}>
           <RepositoryArchitecture
             architecture={
               repository.architecture
@@ -224,12 +233,7 @@ export default function RepositoryAnalysis({
           />
         </Grid>
 
-        <Grid
-          size={{
-            xs: 12,
-            lg: 4,
-          }}
-        >
+        <Grid size={{ xs: 12, lg: 8 }}>
           <Stack spacing={3}>
             <LanguageDistributionCard
               languages={
@@ -253,9 +257,7 @@ export default function RepositoryAnalysis({
       </Grid>
 
       <RepositoryRecentFiles
-        files={
-          repository.recentFiles
-        }
+        files={repository.recentFiles}
       />
 
       <RepositoryQuickActions

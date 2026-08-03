@@ -3,6 +3,8 @@ import apiClient from "./apiClient";
 export interface CreateRepositoryRequest {
   repositoryUrl: string;
 
+  conversationId: string;
+
   sourceType?:
     | "github"
     | "gitlab"
@@ -13,71 +15,113 @@ export interface CreateRepositoryRequest {
 
 export interface CreateRepositoryResponse {
   repositoryId: string;
-
   id: string;
-
   name: string;
-
   status: string;
-
   message?: string;
 }
 
 export interface RepositoryStatusResponse {
   repositoryId: string;
-
   status: string;
-
   progress: number;
-
   currentStep: string;
+}
+
+/* ===========================================================
+   Dashboard Models
+=========================================================== */
+
+export interface RepositoryStatistics {
+  files: number;
+  directories: number;
+  lines_of_code: number;
+  classes: number;
+  functions: number;
+  apis: number;
+  test_files: number;
+  source_files: number;
+  config_files: number;
+  documentation_files: number;
+  empty_files: number;
+  total_size_bytes: number;
+  average_file_size_bytes: number;
+  average_lines_per_file: number;
+  largest_file: string | null;
+  largest_file_size_bytes: number;
+  primary_language: string | null;
+  languages: Record<string, number>;
+}
+
+export interface RepositoryLanguage {
+  language: string;
+  files: number;
+  percentage: number;
+}
+
+export interface RepositoryLanguages {
+  total_languages: number;
+  primary_language: string | null;
+  secondary_language: string | null;
+  has_multiple_languages: boolean;
+  known_languages: number;
+  unknown_files: number;
+  languages: RepositoryLanguage[];
+}
+
+export interface RepositoryArchitecture {
+  architecture: string;
+  total_directories: number;
+  top_level_directories: string[];
+  directory_depth: number;
+  largest_directories: Record<string, number>;
+  leaf_directories: number;
+  average_directory_depth: number;
+  has_source_directory: boolean;
+  has_test_directory: boolean;
+  has_documentation_directory: boolean;
+  has_configuration_directory: boolean;
+}
+
+export interface RepositoryHealth {
+  health_score: number;
+  documentation_files: number;
+  documentation_coverage: number;
+  todo_count: number;
+  large_files: number;
+  empty_files: number;
+  source_files: number;
+  documented_source_files: number;
+  config_files: number;
+  has_readme: boolean;
+  has_license: boolean;
+  has_ci: boolean;
+  hidden_files: number;
 }
 
 export interface RepositoryDashboardResponse {
   repository: {
     id: string;
-
     name: string;
-
     branch?: string;
-
     status: string;
-
     source: string;
-
     url?: string;
   };
 
   summary?: string;
 
-  statistics: {
-    total_files?: number;
-    total_classes?: number;
-    total_functions?: number;
-    total_lines?: number;
-    [key: string]: unknown;
-  };
+  statistics: RepositoryStatistics;
 
-  languages: Record<string, number>;
+  languages: RepositoryLanguages;
 
-  frameworks: Record<string, number>;
+  frameworks: Record<string, unknown>;
 
-  architecture: {
-    pattern?: string;
-    modules?: string[];
-    [key: string]: unknown;
-  };
+  architecture: RepositoryArchitecture;
 
-  dependencies: {
-    packages?: string[];
-    [key: string]: unknown;
-  };
+  dependencies: Record<string, unknown>;
 
-  health: {
-    score?: number;
-    issues?: number;
-    [key: string]: unknown;
-  };
+  health: RepositoryHealth;
 
   files: {
     count: number;
@@ -90,6 +134,7 @@ class RepositoryApi {
   ): Promise<CreateRepositoryResponse> {
     const payload: Record<string, unknown> = {
       source_url: request.repositoryUrl,
+      conversation_id: request.conversationId,
     };
 
     if (request.sourceType) {
@@ -105,13 +150,12 @@ class RepositoryApi {
 
     return {
       id: data.id,
-
-      repositoryId: data.repositoryId ?? data.repository_id ?? data.id,
-
+      repositoryId:
+        data.repositoryId ??
+        data.repository_id ??
+        data.id,
       name: data.name,
-
       status: data.status,
-
       message: response.data.message,
     };
   }
@@ -156,21 +200,19 @@ class RepositoryApi {
 
       summary: data.summary,
 
-      statistics: data.statistics ?? {},
+      statistics: data.statistics,
 
-      languages: data.languages ?? {},
+      languages: data.languages,
 
       frameworks: data.frameworks ?? {},
 
-      architecture: data.architecture ?? {},
+      architecture: data.architecture,
 
       dependencies: data.dependencies ?? {},
 
-      health: data.health ?? {},
+      health: data.health,
 
-      files: data.files ?? {
-        count: 0,
-      },
+      files: data.files,
     };
   }
 }

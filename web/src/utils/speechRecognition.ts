@@ -3,6 +3,20 @@ import type {
   SpeechRecognitionOptions,
 } from "../types/speechRecognition.types";
 
+interface SpeechRecognitionResultItem {
+  transcript: string;
+}
+
+interface SpeechRecognitionResult {
+  isFinal: boolean;
+  0: SpeechRecognitionResultItem;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: SpeechRecognitionResult[];
+}
+
 interface SpeechRecognitionInstance {
   lang: string;
   continuous: boolean;
@@ -11,17 +25,21 @@ interface SpeechRecognitionInstance {
   onstart: (() => void) | null;
   onend: (() => void) | null;
   onerror: ((event: { error: string }) => void) | null;
-  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onresult:
+    | ((event: SpeechRecognitionEventLike) => void)
+    | null;
 
   start(): void;
   stop(): void;
   abort(): void;
 }
 
-type SpeechRecognitionConstructor = new () => SpeechRecognitionInstance;
+type SpeechRecognitionConstructor =
+  new () => SpeechRecognitionInstance;
 
 class SpeechRecognitionService {
-  private recognition: SpeechRecognitionInstance | null = null;
+  private recognition: SpeechRecognitionInstance | null =
+    null;
 
   private listening = false;
 
@@ -32,13 +50,12 @@ class SpeechRecognitionService {
       return;
     }
 
-    const Recognition =
-      (
-        window as Window & {
-          SpeechRecognition?: SpeechRecognitionConstructor;
-          webkitSpeechRecognition?: SpeechRecognitionConstructor;
-        }
-      ).SpeechRecognition ??
+    const Recognition = (
+      window as Window & {
+        SpeechRecognition?: SpeechRecognitionConstructor;
+        webkitSpeechRecognition?: SpeechRecognitionConstructor;
+      }
+    ).SpeechRecognition ??
       (
         window as Window & {
           SpeechRecognition?: SpeechRecognitionConstructor;
@@ -76,8 +93,12 @@ class SpeechRecognitionService {
 
     this.callbacks = callbacks;
 
-    this.recognition.lang = options?.lang ?? "en-US";
-    this.recognition.continuous = options?.continuous ?? true;
+    this.recognition.lang =
+      options?.lang ?? "en-US";
+
+    this.recognition.continuous =
+      options?.continuous ?? true;
+
     this.recognition.interimResults =
       options?.interimResults ?? true;
 
@@ -105,7 +126,8 @@ class SpeechRecognitionService {
         i < event.results.length;
         i++
       ) {
-        transcript += event.results[i][0].transcript;
+        transcript +=
+          event.results[i][0].transcript;
 
         if (event.results[i].isFinal) {
           isFinal = true;
@@ -122,12 +144,27 @@ class SpeechRecognitionService {
   }
 
   stop(): void {
-    if (!this.recognition || !this.listening) {
+    if (
+      !this.recognition ||
+      !this.listening
+    ) {
       return;
     }
 
     this.recognition.stop();
   }
+
+  abort(): void {
+    if (!this.recognition) {
+      return;
+    }
+
+    this.listening = false;
+    this.recognition.abort();
+  }
 }
 
-export default new SpeechRecognitionService();
+const speechRecognitionService =
+  new SpeechRecognitionService();
+
+export default speechRecognitionService;
