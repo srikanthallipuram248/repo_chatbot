@@ -80,21 +80,36 @@ export interface HealthMetrics {
     largestFileSize?: number;
 }
 
-export interface ArchitectureNode {
-    id: string;
+export interface RepositoryArchitecture {
+    architecture: string;
 
-    name: string;
+    totalDirectories: number;
 
-    type:
-        | "framework"
-        | "service"
-        | "database"
-        | "module"
-        | "technology"
-        | "library"
-        | "other";
+    topLevelDirectories: string[];
 
-    parentId?: string;
+    directoryDepth: number;
+
+    averageDirectoryDepth: number;
+
+    rootDirectories: number;
+
+    leafDirectories: number;
+
+    monorepo: boolean;
+
+    layeredStructure: boolean;
+
+    hasSourceDirectory: boolean;
+
+    hasTestDirectory: boolean;
+
+    hasDocumentationDirectory: boolean;
+
+    hasConfigurationDirectory: boolean;
+
+    packageManagerDirectories: string[];
+
+    largestDirectories: Record<string, number>;
 }
 
 export interface RecentFile {
@@ -137,7 +152,7 @@ export interface RepositoryAnalysisData {
 
     directories: DirectorySummary[];
 
-    architecture: ArchitectureNode[];
+    architecture: RepositoryArchitecture;
 
     health: HealthMetrics;
 

@@ -12,11 +12,11 @@ import type {
 } from "@/types/repository";
 
 interface RepositoryArchitectureProps {
-  architecture?: ArchitectureNode[];
+  architecture?: RepositoryArchitecture;
 }
 
 export default function RepositoryArchitecture({
-  architecture = [],
+  architecture,
 }: RepositoryArchitectureProps) {
   return (
     <Paper
