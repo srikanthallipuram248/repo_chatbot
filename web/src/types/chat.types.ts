@@ -214,12 +214,18 @@ export interface ChatRequest {
 
   message: string;
 
+  /**
+   * Selected documents for document search.
+   */
   document_ids?: number[];
 
-  repository_id?: string;
-
+  /**
+   * Enable web search if document search
+   * does not produce a suitable answer.
+   */
   web_search?: boolean;
 }
+
 /* =========================================================
    CHAT RESPONSE
 ========================================================= */

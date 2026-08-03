@@ -5,12 +5,18 @@ import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 import SecurityOutlinedIcon from "@mui/icons-material/SecurityOutlined";
 import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
 import VerifiedOutlinedIcon from "@mui/icons-material/VerifiedOutlined";
+import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
+import CancelRoundedIcon from "@mui/icons-material/CancelRounded";
+import FavoriteRoundedIcon from "@mui/icons-material/FavoriteRounded";
 
-import Box from "@mui/material/Box";
-import LinearProgress from "@mui/material/LinearProgress";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
+import {
+  Box,
+  Chip,
+  LinearProgress,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
 
 import type {
   HealthMetrics,
@@ -24,13 +30,40 @@ interface HealthMetricProps {
   label: string;
   value: number;
   icon: ReactNode;
+  color: string;
 }
+
+const getHealthStatus = (score: number) => {
+  if (score >= 90)
+    return {
+      text: "Excellent",
+      color: "#16A34A",
+    };
+
+  if (score >= 75)
+    return {
+      text: "Good",
+      color: "#2563EB",
+    };
+
+  if (score >= 60)
+    return {
+      text: "Fair",
+      color: "#F59E0B",
+    };
+
+  return {
+    text: "Poor",
+    color: "#DC2626",
+  };
+};
 
 const HealthMetric = memo(
   function HealthMetric({
     label,
     value,
     icon,
+    color,
   }: HealthMetricProps) {
     const progress = Math.max(
       0,
@@ -38,39 +71,83 @@ const HealthMetric = memo(
     );
 
     return (
-      <Box>
+      <Box
+        sx={{
+          p: 1.5,
+          borderRadius: 2,
+          transition: "all .2s ease",
+
+          "&:hover": {
+            bgcolor: "#F8FAFC",
+          },
+        }}
+      >
         <Stack
           direction="row"
           justifyContent="space-between"
           alignItems="center"
-          sx={{ mb: 1 }}
+          mb={1}
         >
           <Stack
             direction="row"
-            spacing={1}
+            spacing={1.5}
             alignItems="center"
           >
-            {icon}
+            <Box
+              sx={{
+                width: 34,
+                height: 34,
+                borderRadius: 2,
+                bgcolor: `${color}15`,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color,
+              }}
+            >
+              {icon}
+            </Box>
 
-            <Typography variant="body2">
-              {label}
-            </Typography>
+            <Box>
+              <Typography
+                variant="body2"
+                fontWeight={600}
+              >
+                {label}
+              </Typography>
+
+              <Typography
+                variant="caption"
+                color="text.secondary"
+              >
+                Repository Metric
+              </Typography>
+            </Box>
           </Stack>
 
-          <Typography
-            variant="body2"
-            fontWeight={600}
-          >
-            {progress.toFixed(0)}%
-          </Typography>
+          <Chip
+            size="small"
+            label={`${progress.toFixed(0)}%`}
+            sx={{
+              fontWeight: 700,
+              bgcolor: `${color}15`,
+              color,
+            }}
+          />
         </Stack>
 
         <LinearProgress
           variant="determinate"
           value={progress}
           sx={{
-            height: 8,
-            borderRadius: 10,
+            height: 10,
+            borderRadius: 999,
+            bgcolor: "#EEF2F6",
+
+            "& .MuiLinearProgress-bar": {
+              borderRadius: 999,
+              backgroundColor: color,
+            },
           }}
         />
       </Box>
@@ -84,152 +161,264 @@ export default function HealthCard({
   const safeHealth: HealthMetrics = {
     overallScore:
       health?.overallScore ?? 0,
+
     security:
       health?.security ?? 0,
+
     codeQuality:
       health?.codeQuality ?? 0,
+
     testCoverage:
       health?.testCoverage ?? 0,
+
     maintainability:
       health?.maintainability ?? 0,
+
+    hasReadme:
+      health?.hasReadme ?? false,
+
+    hasLicense:
+      health?.hasLicense ?? false,
+
+    hasCi:
+      health?.hasCi ?? false,
+
+    hasDocker:
+      health?.hasDocker ?? false,
+
+    hasGitignore:
+      health?.hasGitignore ?? false,
+
+    binaryFiles:
+      health?.binaryFiles ?? 0,
+
+    averageFileSize:
+      health?.averageFileSize ?? 0,
+
+    largestFileSize:
+      health?.largestFileSize ?? 0,
   };
+
+  const status = getHealthStatus(
+    safeHealth.overallScore,
+  );
 
   const metrics = useMemo(
     () => [
       {
         label: "Security",
         value: safeHealth.security,
+        color: "#22C55E",
         icon: (
-          <SecurityOutlinedIcon color="success" />
+          <SecurityOutlinedIcon
+            fontSize="small"
+          />
         ),
       },
       {
         label: "Code Quality",
         value: safeHealth.codeQuality,
+        color: "#3B82F6",
         icon: (
-          <VerifiedOutlinedIcon color="primary" />
+          <VerifiedOutlinedIcon
+            fontSize="small"
+          />
         ),
       },
       {
         label: "Test Coverage",
         value: safeHealth.testCoverage,
+        color: "#F59E0B",
         icon: (
-          <BugReportOutlinedIcon color="warning" />
+          <BugReportOutlinedIcon
+            fontSize="small"
+          />
         ),
       },
       {
         label: "Maintainability",
         value:
           safeHealth.maintainability,
+        color: "#8B5CF6",
         icon: (
-          <SpeedOutlinedIcon color="info" />
+          <SpeedOutlinedIcon
+            fontSize="small"
+          />
         ),
       },
     ],
     [safeHealth],
   );
 
-  const scoreColor =
-    safeHealth.overallScore >= 80
-      ? "success.main"
-      : safeHealth.overallScore >= 60
-      ? "warning.main"
-      : "error.main";
+  const checks = [
+    {
+      label: "README",
+      value: safeHealth.hasReadme,
+    },
+    {
+      label: "License",
+      value: safeHealth.hasLicense,
+    },
+    {
+      label: "CI/CD",
+      value: safeHealth.hasCi,
+    },
+    {
+      label: "Docker",
+      value: safeHealth.hasDocker,
+    },
+    {
+      label: ".gitignore",
+      value:
+        safeHealth.hasGitignore,
+    },
+  ];
 
-  return (
-    <Paper
-      elevation={0}
-      sx={{
-        p: 3,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
-        height: "100%",
-      }}
-    >
-      <Typography
-        variant="h6"
-        fontWeight={600}
-        sx={{ mb: 3 }}
+  const passedChecks =
+    checks.filter(
+      (check) => check.value,
+    ).length;
+
+    return (
+  <Paper
+    elevation={0}
+    sx={{
+      p: 3,
+      borderRadius: 4,
+      border: "1px solid #E5E7EB",
+      bgcolor: "#FFFFFF",
+      boxShadow: "0 2px 12px rgba(15,23,42,.05)",
+      height: "100%",
+    }}
+  >
+    <Stack spacing={3}>
+      {/* Header */}
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="center"
       >
-        Repository Health
-      </Typography>
+        <Typography
+          variant="h6"
+          fontWeight={700}
+        >
+          Repository Health
+        </Typography>
 
-      <Stack spacing={3}>
-        <Box
+        <Chip
+          icon={
+            <FavoriteRoundedIcon
+              sx={{
+                color: `${status.color} !important`,
+              }}
+            />
+          }
+          label={status.text}
           sx={{
-            textAlign: "center",
-            pb: 1,
+            bgcolor: `${status.color}15`,
+            color: status.color,
+            fontWeight: 700,
+          }}
+        />
+      </Stack>
+
+      {/* Overall Score */}
+      <Box
+        sx={{
+          textAlign: "center",
+          py: 2,
+          borderRadius: 3,
+          bgcolor: "#F8FAFC",
+        }}
+      >
+        <Typography
+          variant="h2"
+          fontWeight={800}
+          sx={{
+            color: status.color,
+            lineHeight: 1,
           }}
         >
-          <Typography
-            variant="h3"
-            fontWeight={700}
-            color={scoreColor}
-          >
-            {safeHealth.overallScore}
-          </Typography>
+          {safeHealth.overallScore}
+        </Typography>
 
-          <Typography
-            variant="body2"
-            color="text.secondary"
-          >
-            Overall Score
-          </Typography>
-        </Box>
+        <Typography
+          variant="body2"
+          color="text.secondary"
+        >
+          Overall Repository Score
+        </Typography>
+      </Box>
 
+      {/* Metrics */}
+      <Stack spacing={2}>
         {metrics.map((metric) => (
           <HealthMetric
             key={metric.label}
             label={metric.label}
             value={metric.value}
             icon={metric.icon}
+            color={metric.color}
           />
         ))}
-
-        <Box
-          sx={{
-            mt: 2,
-            pt: 2,
-            borderTop: "1px solid",
-            borderColor: "divider",
-          }}
-        >
-          <Typography
-            variant="subtitle2"
-            sx={{ mb: 2 }}
-          >
-            Repository Checks
-          </Typography>
-
-          <Stack spacing={1}>
-            <Typography variant="body2">
-              README:
-              {health?.hasReadme ? " ✅" : " ❌"}
-            </Typography>
-
-            <Typography variant="body2">
-              License:
-              {health?.hasLicense ? " ✅" : " ❌"}
-            </Typography>
-
-            <Typography variant="body2">
-              CI/CD:
-              {health?.hasCi ? " ✅" : " ❌"}
-            </Typography>
-
-            <Typography variant="body2">
-              Docker:
-              {health?.hasDocker ? " ✅" : " ❌"}
-            </Typography>
-
-            <Typography variant="body2">
-              .gitignore:
-              {health?.hasGitignore ? " ✅" : " ❌"}
-            </Typography>
-          </Stack>
-        </Box>
       </Stack>
-    </Paper>
-  );
+
+      {/* Repository Checks */}
+      <Box
+        sx={{
+          pt: 2,
+          borderTop: "1px solid #EEF2F6",
+        }}
+      >
+        <Typography
+          variant="subtitle2"
+          fontWeight={700}
+          mb={2}
+        >
+          Repository Checks
+        </Typography>
+
+        <Stack
+          direction="row"
+          flexWrap="wrap"
+          gap={1}
+        >
+          {checks.map((check) => (
+            <Chip
+              key={check.label}
+              size="small"
+              icon={
+                check.value ? (
+                  <CheckCircleRoundedIcon />
+                ) : (
+                  <CancelRoundedIcon />
+                )
+              }
+              label={check.label}
+              color={
+                check.value
+                  ? "success"
+                  : "default"
+              }
+              variant={
+                check.value
+                  ? "filled"
+                  : "outlined"
+              }
+            />
+          ))}
+        </Stack>
+
+        <Typography
+          mt={2}
+          variant="caption"
+          color="text.secondary"
+        >
+          {passedChecks} / {checks.length} repository
+          checks passed
+        </Typography>
+      </Box>
+    </Stack>
+  </Paper>
+);
 }

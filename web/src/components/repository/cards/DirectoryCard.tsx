@@ -1,12 +1,16 @@
 import { memo, useMemo } from "react";
 
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
+import InsertDriveFileRoundedIcon from "@mui/icons-material/InsertDriveFileRounded";
 
-import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
+import {
+  Box,
+  Chip,
+  Paper,
+  Stack,
+  Typography,
+  LinearProgress,
+} from "@mui/material";
 
 import type {
   DirectorySummary,
@@ -15,6 +19,21 @@ import type {
 interface DirectoryCardProps {
   directories?: DirectorySummary[];
 }
+
+const folderColors = [
+  "#2563EB",
+  "#16A34A",
+  "#F59E0B",
+  "#DC2626",
+  "#7C3AED",
+  "#0891B2",
+  "#DB2777",
+  "#65A30D",
+];
+
+const getFolderColor = (
+  index: number,
+) => folderColors[index % folderColors.length];
 
 const DirectoryCard = memo(
   function DirectoryCard({
@@ -32,101 +51,192 @@ const DirectoryCard = memo(
       [directories],
     );
 
+    const maxFiles =
+      sortedDirectories.length > 0
+        ? Math.max(
+            ...sortedDirectories.map(
+              (d) => d.fileCount,
+            ),
+          )
+        : 1;
+
     return (
       <Paper
         elevation={0}
         sx={{
           p: 3,
-          borderRadius: 3,
-          border: "1px solid",
-          borderColor: "divider",
+          borderRadius: 4,
+          border: "1px solid #E5E7EB",
+          bgcolor: "#fff",
+          boxShadow:
+            "0 2px 12px rgba(15,23,42,.05)",
           height: "100%",
         }}
       >
-        <Typography
-          variant="h6"
-          fontWeight={600}
-          sx={{ mb: 3 }}
-        >
-          Top Directories
-        </Typography>
-
-        {sortedDirectories.length === 0 ? (
-          <Typography
-            variant="body2"
-            color="text.secondary"
+        <Stack spacing={3}>
+          <Stack
+            direction="row"
+            justifyContent="space-between"
+            alignItems="center"
           >
-            No directory information available.
-          </Typography>
-        ) : (
-          <Stack spacing={2}>
-            {sortedDirectories.map(
-              (directory, index) => (
-                <Box
-                  key={
-                    directory.path ||
-                    `directory-${index}`
-                  }
-                  sx={{
-                    display: "flex",
-                    justifyContent:
-                      "space-between",
-                    alignItems: "center",
-                    gap: 2,
-                  }}
-                >
-                  <Stack
-                    direction="row"
-                    spacing={1}
-                    sx={{
-                      alignItems: "center",
-                      flex: 1,
-                      minWidth: 0,
-                    }}
-                  >
-                    <FolderOutlinedIcon
-                      color="primary"
-                      fontSize="small"
-                    />
+            <Typography
+              variant="h6"
+              fontWeight={700}
+            >
+              Top Directories
+            </Typography>
 
+            <Chip
+              size="small"
+              color="primary"
+              label={`${sortedDirectories.length} Directories`}
+            />
+          </Stack>
+
+          {sortedDirectories.length ===
+          0 ? (
+            <Typography
+              color="text.secondary"
+            >
+              No directory information
+              available.
+            </Typography>
+          ) : (
+            <Stack spacing={2}>
+              {sortedDirectories.map(
+                (
+                  directory,
+                  index,
+                ) => {
+                  const color =
+                    getFolderColor(
+                      index,
+                    );
+
+                  const progress =
+                    (directory.fileCount /
+                      maxFiles) *
+                    100;
+
+                  return (
                     <Box
+                      key={
+                        directory.path
+                      }
                       sx={{
-                        flex: 1,
-                        minWidth: 0,
+                        p: 2,
+                        borderRadius: 3,
+                        border:
+                          "1px solid #EEF2F6",
+                        transition:
+                          ".25s",
+
+                        "&:hover": {
+                          bgcolor:
+                            "#F8FAFC",
+                          transform:
+                            "translateY(-2px)",
+                        },
                       }}
                     >
-                      <Typography
-                        variant="body2"
-                        fontWeight={600}
-                        noWrap
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        spacing={2}
                       >
-                        {directory.path}
-                      </Typography>
-
-                      {directory.linesOfCode !==
-                        undefined && (
-                        <Typography
-                          variant="caption"
-                          color="text.secondary"
+                        <Stack
+                          direction="row"
+                          spacing={2}
+                          flex={1}
                         >
-                          {directory.linesOfCode.toLocaleString()}{" "}
-                          LOC
-                        </Typography>
-                      )}
-                    </Box>
-                  </Stack>
+                          <Box
+                            sx={{
+                              width: 42,
+                              height: 42,
+                              borderRadius: 2,
+                              bgcolor: `${color}15`,
+                              display:
+                                "flex",
+                              alignItems:
+                                "center",
+                              justifyContent:
+                                "center",
+                            }}
+                          >
+                            <FolderRoundedIcon
+                              sx={{
+                                color,
+                              }}
+                            />
+                          </Box>
 
-                  <Chip
-                    size="small"
-                    color="primary"
-                    variant="outlined"
-                    label={`${directory.fileCount.toLocaleString()} files`}
-                  />
-                </Box>
-              ),
-            )}
-          </Stack>
-        )}
+                          <Box
+                            flex={1}
+                          >
+                            <Typography
+                              fontWeight={
+                                600
+                              }
+                              noWrap
+                            >
+                              {
+                                directory.path
+                              }
+                            </Typography>
+
+                            <Typography
+                              variant="caption"
+                              color="text.secondary"
+                            >
+                              {directory.fileCount.toLocaleString()}{" "}
+                              Files
+
+                              {directory.linesOfCode &&
+                                ` • ${directory.linesOfCode.toLocaleString()} LOC`}
+                            </Typography>
+
+                            <LinearProgress
+                              variant="determinate"
+                              value={
+                                progress
+                              }
+                              sx={{
+                                mt: 1,
+                                height: 8,
+                                borderRadius: 999,
+                                bgcolor:
+                                  "#EEF2F6",
+
+                                "& .MuiLinearProgress-bar":
+                                  {
+                                    borderRadius: 999,
+                                    backgroundColor:
+                                      color,
+                                  },
+                              }}
+                            />
+                          </Box>
+                        </Stack>
+
+                        <Chip
+                          icon={
+                            <InsertDriveFileRoundedIcon />
+                          }
+                          label={`${directory.fileCount}`}
+                          sx={{
+                            bgcolor: `${color}15`,
+                            color,
+                            fontWeight: 700,
+                          }}
+                        />
+                      </Stack>
+                    </Box>
+                  );
+                },
+              )}
+            </Stack>
+          )}
+        </Stack>
       </Paper>
     );
   },

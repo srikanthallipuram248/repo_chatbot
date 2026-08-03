@@ -1,18 +1,33 @@
 export interface RepositoryInfo {
     id: string;
+
     name: string;
+
     branch: string;
+
     commit: string;
+
     language: string;
+
     isPrivate: boolean;
+
     url?: string;
+
     description?: string;
+
     owner?: string;
+
     updatedAt: string;
 }
 
+// ------------------------------------------------------
+// Statistics
+// ------------------------------------------------------
+
 export interface RepositoryStats {
     files: number;
+
+    directories: number;
 
     linesOfCode: number;
 
@@ -39,18 +54,35 @@ export interface RepositoryStats {
     views: number;
 }
 
+// ------------------------------------------------------
+// Languages
+// ------------------------------------------------------
+
 export interface LanguageDistribution {
     language: string;
+
     percentage: number;
+
     files?: number;
+
     linesOfCode?: number;
 }
 
+// ------------------------------------------------------
+// Directories
+// ------------------------------------------------------
+
 export interface DirectorySummary {
     path: string;
+
     fileCount: number;
+
     linesOfCode?: number;
 }
+
+// ------------------------------------------------------
+// Health
+// ------------------------------------------------------
 
 export interface HealthMetrics {
     overallScore: number;
@@ -80,37 +112,28 @@ export interface HealthMetrics {
     largestFileSize?: number;
 }
 
-export interface RepositoryArchitecture {
-    architecture: string;
+// ------------------------------------------------------
+// Repository Structure
+// ------------------------------------------------------
 
-    totalDirectories: number;
+export interface ArchitectureNode {
+    id: string;
 
-    topLevelDirectories: string[];
+    name: string;
 
-    directoryDepth: number;
-
-    averageDirectoryDepth: number;
-
-    rootDirectories: number;
-
-    leafDirectories: number;
-
-    monorepo: boolean;
-
-    layeredStructure: boolean;
-
-    hasSourceDirectory: boolean;
-
-    hasTestDirectory: boolean;
-
-    hasDocumentationDirectory: boolean;
-
-    hasConfigurationDirectory: boolean;
-
-    packageManagerDirectories: string[];
-
-    largestDirectories: Record<string, number>;
+    type:
+        | "framework"
+        | "service"
+        | "database"
+        | "module"
+        | "technology"
+        | "library"
+        | "other";
 }
+
+// ------------------------------------------------------
+// Recent Files
+// ------------------------------------------------------
 
 export interface RecentFile {
     path: string;
@@ -125,6 +148,10 @@ export interface RecentFile {
 
     author?: string;
 }
+
+// ------------------------------------------------------
+// Quick Actions
+// ------------------------------------------------------
 
 export interface QuickAction {
     id: string;
@@ -143,6 +170,10 @@ export interface QuickAction {
         | "custom";
 }
 
+// ------------------------------------------------------
+// Repository Analysis
+// ------------------------------------------------------
+
 export interface RepositoryAnalysisData {
     repository: RepositoryInfo;
 
@@ -152,7 +183,7 @@ export interface RepositoryAnalysisData {
 
     directories: DirectorySummary[];
 
-    architecture: RepositoryArchitecture;
+    architecture: ArchitectureNode[];
 
     health: HealthMetrics;
 

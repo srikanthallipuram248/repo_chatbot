@@ -1,18 +1,22 @@
 import { memo } from "react";
 
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
+import InsertDriveFileRoundedIcon from "@mui/icons-material/InsertDriveFileRounded";
 
-import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import Divider from "@mui/material/Divider";
-import List from "@mui/material/List";
-import ListItemButton from "@mui/material/ListItemButton";
-import ListItemIcon from "@mui/material/ListItemIcon";
-import ListItemText from "@mui/material/ListItemText";
-import Paper from "@mui/material/Paper";
-import Tooltip from "@mui/material/Tooltip";
-import Typography from "@mui/material/Typography";
+import {
+  Avatar,
+  Box,
+  Chip,
+  Divider,
+  List,
+  ListItemButton,
+  ListItemText,
+  Paper,
+  Stack,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 
 import type {
   RecentFile,
@@ -22,26 +26,35 @@ interface RepositoryRecentFilesProps {
   files?: RecentFile[];
 }
 
-function formatFileSize(
-  size?: number,
-): string {
+function formatFileSize(size?: number): string {
   if (!size || size <= 0) {
     return "";
   }
 
   if (size >= 1024 * 1024) {
-    return `${(
-      size /
-      (1024 * 1024)
-    ).toFixed(2)} MB`;
+    return `${(size / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  return `${(
-    size / 1024
-  ).toFixed(1)} KB`;
+  return `${(size / 1024).toFixed(1)} KB`;
 }
 
-function RepositoryRecentFiles({
+const languageColors: Record<string, string> = {
+  TypeScript: "#3178C6",
+  JavaScript: "#F7DF1E",
+  Python: "#3776AB",
+  Java: "#F89820",
+  HTML: "#E34F26",
+  CSS: "#1572B6",
+  React: "#61DAFB",
+};
+
+const getLanguageColor = (
+  language?: string,
+) =>
+  languageColors[language ?? ""] ??
+  "#1976D2";
+
+  function RepositoryRecentFiles({
   files = [],
 }: RepositoryRecentFilesProps) {
   return (
@@ -49,36 +62,49 @@ function RepositoryRecentFiles({
       elevation={0}
       sx={{
         p: 3,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
+        borderRadius: 4,
+        border: "1px solid #E5E7EB",
+        bgcolor: "#fff",
+        boxShadow:
+          "0 2px 12px rgba(15,23,42,.05)",
       }}
     >
-      <Typography
-        variant="h6"
-        fontWeight={600}
-        sx={{ mb: 2 }}
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="center"
+        mb={3}
       >
-        Recent Files
-      </Typography>
+        <Typography
+          variant="h6"
+          fontWeight={700}
+        >
+          Recent Files
+        </Typography>
+
+        <Chip
+          size="small"
+          color="primary"
+          label={`${files.length} Files`}
+        />
+      </Stack>
 
       {files.length === 0 ? (
         <Box
           sx={{
-            py: 4,
+            py: 6,
             textAlign: "center",
           }}
         >
-          <DescriptionOutlinedIcon
-            color="disabled"
+          <DescriptionRoundedIcon
             sx={{
-              fontSize: 42,
-              mb: 1,
+              fontSize: 48,
+              color: "#CBD5E1",
+              mb: 2,
             }}
           />
 
           <Typography
-            variant="body2"
             color="text.secondary"
           >
             No recent files available.
@@ -87,51 +113,89 @@ function RepositoryRecentFiles({
       ) : (
         <List disablePadding>
           {files.map(
-            (
-              file,
-              index,
-            ) => {
-              const secondary =
-                file.size != null
-                  ? `${file.lastModified} • ${formatFileSize(
-                      file.size,
-                    )}`
-                  : file.lastModified;
+            (file, index) => {
+              const color =
+                getLanguageColor(
+                  file.language,
+                );
 
               return (
                 <Box
                   key={`${file.path}-${index}`}
                 >
-                  <ListItemButton>
-                    <ListItemIcon>
-                      <DescriptionOutlinedIcon color="primary" />
-                    </ListItemIcon>
+                  <ListItemButton
+                    sx={{
+                      py: 1.5,
+                      borderRadius: 2,
+
+                      "&:hover": {
+                        bgcolor:
+                          "#F8FAFC",
+                      },
+                    }}
+                  >
+                    <Avatar
+                      sx={{
+                        width: 42,
+                        height: 42,
+                        mr: 2,
+                        bgcolor: `${color}15`,
+                        color,
+                      }}
+                    >
+                      <InsertDriveFileRoundedIcon />
+                    </Avatar>
 
                     <Tooltip
                       title={file.path}
                       arrow
                     >
                       <ListItemText
-                        primary={file.path}
-                        secondary={secondary}
-                        primaryTypographyProps={{
-                          noWrap: true,
-                        }}
+                        primary={
+                          <Typography
+                            fontWeight={600}
+                            noWrap
+                          >
+                            {file.path}
+                          </Typography>
+                        }
+                        secondary={
+                          <Typography
+                            variant="caption"
+                            color="text.secondary"
+                          >
+                            {file.lastModified}
+
+                            {file.size
+                              ? ` • ${formatFileSize(
+                                  file.size,
+                                )}`
+                              : ""}
+                          </Typography>
+                        }
                       />
                     </Tooltip>
 
                     <Chip
                       size="small"
-                      variant="outlined"
-                      color="primary"
                       label={
                         file.language ||
                         "Unknown"
                       }
-                      sx={{ mr: 2 }}
+                      sx={{
+                        mr: 2,
+                        bgcolor: `${color}15`,
+                        color,
+                        fontWeight: 700,
+                      }}
                     />
 
-                    <ChevronRightIcon color="action" />
+                    <ChevronRightRoundedIcon
+                      sx={{
+                        color:
+                          "text.secondary",
+                      }}
+                    />
                   </ListItemButton>
 
                   {index <

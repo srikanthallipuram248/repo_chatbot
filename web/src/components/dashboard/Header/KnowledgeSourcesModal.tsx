@@ -58,7 +58,7 @@ const sources = [
         className="text-gray-600"
       />
     ),
-    status: "Coming Soon" as const,
+    status: "Active" as const,
     route: "/connections/sql",
   },
   {

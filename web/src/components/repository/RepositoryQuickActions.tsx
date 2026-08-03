@@ -1,20 +1,22 @@
 import { memo } from "react";
 
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import ApiIcon from "@mui/icons-material/Api";
-import AssessmentIcon from "@mui/icons-material/Assessment";
-import HelpOutlinedIcon from "@mui/icons-material/HelpOutlined";
-import SearchIcon from "@mui/icons-material/Search";
-import SecurityIcon from "@mui/icons-material/Security";
-import StorageIcon from "@mui/icons-material/Storage";
+import AccountTreeRoundedIcon from "@mui/icons-material/AccountTreeRounded";
+import ApiRoundedIcon from "@mui/icons-material/ApiRounded";
+import AssessmentRoundedIcon from "@mui/icons-material/AssessmentRounded";
+import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import SecurityRoundedIcon from "@mui/icons-material/SecurityRounded";
+import StorageRoundedIcon from "@mui/icons-material/StorageRounded";
+import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Grid from "@mui/material/Grid";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Tooltip from "@mui/material/Tooltip";
-import Typography from "@mui/material/Typography";
+import {
+  Box,
+  Chip,
+  Grid,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
 
 import type {
   QuickAction,
@@ -27,30 +29,51 @@ interface RepositoryQuickActionsProps {
   ) => void;
 }
 
-function getIcon(
+function getActionConfig(
   type: QuickAction["type"],
 ) {
   switch (type) {
     case "search":
-      return <SearchIcon />;
+      return {
+        icon: <SearchRoundedIcon />,
+        color: "#2563EB",
+      };
 
     case "api":
-      return <ApiIcon />;
+      return {
+        icon: <ApiRoundedIcon />,
+        color: "#0EA5E9",
+      };
 
     case "architecture":
-      return <AccountTreeIcon />;
+      return {
+        icon: <AccountTreeRoundedIcon />,
+        color: "#7C3AED",
+      };
 
     case "database":
-      return <StorageIcon />;
+      return {
+        icon: <StorageRoundedIcon />,
+        color: "#16A34A",
+      };
 
     case "security":
-      return <SecurityIcon />;
+      return {
+        icon: <SecurityRoundedIcon />,
+        color: "#DC2626",
+      };
 
     case "report":
-      return <AssessmentIcon />;
+      return {
+        icon: <AssessmentRoundedIcon />,
+        color: "#F59E0B",
+      };
 
     default:
-      return <HelpOutlinedIcon />;
+      return {
+        icon: <HelpOutlineRoundedIcon />,
+        color: "#64748B",
+      };
   }
 }
 
@@ -63,39 +86,52 @@ function RepositoryQuickActions({
       elevation={0}
       sx={{
         p: 3,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
+        borderRadius: 4,
+        border: "1px solid #E5E7EB",
+        bgcolor: "#fff",
+        boxShadow:
+          "0 2px 12px rgba(15,23,42,.05)",
       }}
     >
-      <Typography
-        variant="h6"
-        fontWeight={600}
-        sx={{ mb: 3 }}
+      <Stack
+        direction="row"
+        justifyContent="space-between"
+        alignItems="center"
+        mb={3}
       >
-        Quick Actions
-      </Typography>
+        <Typography
+          variant="h6"
+          fontWeight={700}
+        >
+          AI Quick Actions
+        </Typography>
+
+        <Chip
+          size="small"
+          color="primary"
+          label={`${actions.length} Actions`}
+        />
+      </Stack>
 
       {actions.length === 0 ? (
         <Box
           sx={{
-            py: 4,
+            py: 6,
             textAlign: "center",
           }}
         >
-          <HelpOutlinedIcon
-            color="disabled"
+          <HelpOutlineRoundedIcon
             sx={{
-              fontSize: 42,
-              mb: 1,
+              fontSize: 48,
+              color: "#CBD5E1",
+              mb: 2,
             }}
           />
 
           <Typography
-            variant="body2"
             color="text.secondary"
           >
-            No quick actions available.
+            No AI actions available.
           </Typography>
         </Box>
       ) : (
@@ -104,86 +140,119 @@ function RepositoryQuickActions({
           spacing={2}
         >
           {actions.map(
-            (action) => (
-              <Grid
-                key={action.id}
-                size={{
-                  xs: 12,
-                  sm: 6,
-                  md: 4,
-                }}
-              >
-                <Tooltip
-                  title={action.prompt}
-                  arrow
+            (action) => {
+              const config =
+                getActionConfig(
+                  action.type,
+                );
+
+              return (
+                <Grid
+                  key={action.id}
+                  size={{
+                    xs: 12,
+                    md: 6,
+                    lg: 4,
+                  }}
                 >
-                  <Button
-                    fullWidth
-                    variant="outlined"
-                    startIcon={getIcon(
-                      action.type,
-                    )}
+                  <Paper
+                    elevation={0}
                     onClick={() =>
                       onActionClick?.(
                         action.prompt,
                       )
                     }
                     sx={{
-                      justifyContent:
-                        "flex-start",
-                      alignItems:
-                        "flex-start",
-                      textAlign: "left",
-                      textTransform:
-                        "none",
-                      p: 2,
+                      p: 2.5,
+                      height: "100%",
+                      cursor: "pointer",
                       borderRadius: 3,
-                      minHeight: 84,
+                      border:
+                        "1px solid #EEF2F6",
                       transition:
-                        "all 0.2s ease",
+                        ".25s",
 
                       "&:hover": {
                         transform:
-                          "translateY(-2px)",
-                        boxShadow: 2,
+                          "translateY(-3px)",
+                        bgcolor:
+                          "#F8FAFC",
+                        boxShadow:
+                          "0 6px 18px rgba(15,23,42,.08)",
                       },
                     }}
                   >
                     <Stack
-                      spacing={0.5}
-                      sx={{
-                        alignItems:
-                          "flex-start",
-                        overflow:
-                          "hidden",
-                      }}
+                      spacing={2}
                     >
-                      <Typography
-                        fontWeight={600}
-                      >
-                        {action.title}
-                      </Typography>
-
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
+                      <Box
                         sx={{
+                          width: 48,
+                          height: 48,
+                          borderRadius: 2,
+                          bgcolor: `${config.color}15`,
+                          color:
+                            config.color,
                           display:
-                            "-webkit-box",
-                          WebkitLineClamp: 2,
-                          WebkitBoxOrient:
-                            "vertical",
-                          overflow:
-                            "hidden",
+                            "flex",
+                          alignItems:
+                            "center",
+                          justifyContent:
+                            "center",
                         }}
                       >
-                        {action.prompt}
-                      </Typography>
+                        {config.icon}
+                      </Box>
+
+                      <Box>
+                        <Typography
+                          fontWeight={
+                            700
+                          }
+                          mb={0.5}
+                        >
+                          {action.title}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{
+                            minHeight: 40,
+                          }}
+                        >
+                          {action.prompt}
+                        </Typography>
+                      </Box>
+
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
+                      >
+                        <Chip
+                          size="small"
+                          label={
+                            action.type
+                          }
+                          sx={{
+                            textTransform:
+                              "capitalize",
+                          }}
+                        />
+
+                        <ArrowForwardRoundedIcon
+                          sx={{
+                            color:
+                              "text.secondary",
+                          }}
+                        />
+                      </Stack>
                     </Stack>
-                  </Button>
-                </Tooltip>
-              </Grid>
-            ),
+                  </Paper>
+                </Grid>
+              );
+            },
           )}
         </Grid>
       )}

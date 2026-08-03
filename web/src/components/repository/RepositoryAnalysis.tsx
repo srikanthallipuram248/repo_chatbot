@@ -62,14 +62,20 @@ export default function RepositoryAnalysis({
             files:
               dashboard.statistics.total_files ?? 0,
 
+            directories:
+              dashboard.statistics.total_directories ??
+              0,
+
             linesOfCode:
               dashboard.statistics.total_lines ?? 0,
 
             functions:
-              dashboard.statistics.total_functions ?? 0,
+              dashboard.statistics.total_functions ??
+              0,
 
             classes:
-              dashboard.statistics.total_classes ?? 0,
+              dashboard.statistics.total_classes ??
+              0,
 
             apis:
               dashboard.statistics.total_apis ?? 0,
@@ -117,42 +123,71 @@ export default function RepositoryAnalysis({
             fileCount,
           })),
 
-          /*
-           * ArchitectureAnalyzer currently doesn't
-           * return modules.
-           * Leave this empty until backend adds them.
-           */
-          architecture: [],
+          architecture:
+            dashboard.architecture.top_level_directories.map(
+              (directory, index) => ({
+                id: String(index),
+                name: directory,
+                type: "module",
+              }),
+            ),
 
           health: {
-            overallScore: dashboard.health.health_score,
+            overallScore:
+              dashboard.health.health_score,
 
-            security: dashboard.health.health_score,
+            security:
+              dashboard.health.has_ci
+                ? 100
+                : 60,
 
-            codeQuality: dashboard.health.documentation_coverage,
+            codeQuality:
+              dashboard.health
+                .documentation_coverage,
 
-            testCoverage: 0,
+            testCoverage:
+              dashboard.statistics.test_files > 0
+                ? 100
+                : 0,
 
-            maintainability: dashboard.health.health_score,
+            maintainability:
+              dashboard.health.health_score,
 
-            hasReadme: dashboard.health.has_readme,
+            hasReadme:
+              dashboard.health.has_readme,
 
-            hasLicense: dashboard.health.has_license,
+            hasLicense:
+              dashboard.health.has_license,
 
-            hasCi: dashboard.health.has_ci,
+            hasCi:
+              dashboard.health.has_ci,
 
-            hasDocker: dashboard.health.has_docker,
+            hasDocker:
+              dashboard.health.has_docker,
 
-            hasGitignore: dashboard.health.has_gitignore,
+            hasGitignore:
+              dashboard.health.has_gitignore,
 
-            binaryFiles: dashboard.health.binary_files,
+            binaryFiles:
+              dashboard.health.binary_files,
 
-            averageFileSize: dashboard.health.average_file_size,
+            averageFileSize:
+              dashboard.health.average_file_size,
 
-            largestFileSize: dashboard.health.largest_file_size,
+            largestFileSize:
+              dashboard.health.largest_file_size,
           },
 
-          recentFiles: [],
+          recentFiles:
+            dashboard.files.recent_files.map(
+              (file) => ({
+                path: file.path,
+                language: file.language,
+                lastModified:
+                  file.last_modified,
+                size: file.size,
+              }),
+            ),
 
           quickActions: [
             {
@@ -212,59 +247,82 @@ export default function RepositoryAnalysis({
   }
 
   return (
-    <Stack spacing={3}>
-      <RepositoryHeader
-        repository={repository.repository}
-      />
+    <Box
+      sx={{
+        bgcolor: "#f5f7fb",
+        minHeight: "100%",
+        borderRadius: 4,
+        p: 3,
+      }}
+    >
+      <Stack spacing={3}>
+        <RepositoryHeader
+          repository={repository.repository}
+        />
 
-      <RepositoryStats
-        stats={repository.stats}
-      />
+        <RepositoryStats
+          stats={repository.stats}
+        />
 
-      <Grid
-        container
-        spacing={3}
-      >
-        <Grid size={{ xs: 12, lg: 4 }}>
-          <RepositoryArchitecture
-            architecture={
-              repository.architecture
-            }
-          />
+        <Grid
+          container
+          spacing={3}
+        >
+          <Grid
+            size={{
+              xs: 12,
+              lg: 4,
+            }}
+          >
+            <Stack spacing={3}>
+              <RepositoryArchitecture
+                architecture={
+                  repository.architecture
+                }
+              />
+
+              <HealthCard
+                health={
+                  repository.health
+                }
+              />
+            </Stack>
+          </Grid>
+
+          <Grid
+            size={{
+              xs: 12,
+              lg: 8,
+            }}
+          >
+            <Stack spacing={3}>
+              <LanguageDistributionCard
+                languages={
+                  repository.languages
+                }
+              />
+
+              <DirectoryCard
+                directories={
+                  repository.directories
+                }
+              />
+            </Stack>
+          </Grid>
         </Grid>
 
-        <Grid size={{ xs: 12, lg: 8 }}>
-          <Stack spacing={3}>
-            <LanguageDistributionCard
-              languages={
-                repository.languages
-              }
-            />
+        <RepositoryRecentFiles
+          files={
+            repository.recentFiles
+          }
+        />
 
-            <DirectoryCard
-              directories={
-                repository.directories
-              }
-            />
-
-            <HealthCard
-              health={
-                repository.health
-              }
-            />
-          </Stack>
-        </Grid>
-      </Grid>
-
-      <RepositoryRecentFiles
-        files={repository.recentFiles}
-      />
-
-      <RepositoryQuickActions
-        actions={
-          repository.quickActions
-        }
-      />
-    </Stack>
+        <RepositoryQuickActions
+          actions={
+            repository.quickActions
+          }
+        />
+      </Stack>
+    </Box>
   );
 }

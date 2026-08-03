@@ -1,14 +1,21 @@
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
 import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import PublicIcon from "@mui/icons-material/Public";
+import SourceRoundedIcon from "@mui/icons-material/SourceRounded";
+import AccountTreeRoundedIcon from "@mui/icons-material/AccountTreeRounded";
+import CodeRoundedIcon from "@mui/icons-material/CodeRounded";
+import UpdateRoundedIcon from "@mui/icons-material/UpdateRounded";
 
-import Avatar from "@mui/material/Avatar";
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import Typography from "@mui/material/Typography";
+import {
+  Avatar,
+  Box,
+  Button,
+  Chip,
+  Divider,
+  Paper,
+  Stack,
+  Typography,
+} from "@mui/material";
 
 import type { RepositoryInfo } from "@/types/repository";
 
@@ -33,144 +40,217 @@ export default function RepositoryHeader({
     onOpenRepository?.();
   };
 
+  const getProvider = () => {
+    const url = repository.url?.toLowerCase() ?? "";
+
+    if (url.includes("github")) {
+      return {
+        name: "GitHub",
+        color: "#24292F",
+      };
+    }
+
+    if (url.includes("gitlab")) {
+      return {
+        name: "GitLab",
+        color: "#FC6D26",
+      };
+    }
+
+    if (url.includes("bitbucket")) {
+      return {
+        name: "Bitbucket",
+        color: "#0052CC",
+      };
+    }
+
+    if (url.includes("dev.azure")) {
+      return {
+        name: "Azure DevOps",
+        color: "#0078D4",
+      };
+    }
+
+    return {
+      name: "Repository",
+      color: "#1976d2",
+    };
+  };
+
+  const provider = getProvider();
+
   return (
     <Paper
       elevation={0}
       sx={{
-        p: 3,
-        borderRadius: 3,
-        border: "1px solid",
-        borderColor: "divider",
+        p: 4,
+        borderRadius: 4,
+        border: "1px solid #E5E7EB",
+        background:
+          "linear-gradient(135deg,#ffffff 0%,#f8fbff 100%)",
+        boxShadow: "0 10px 30px rgba(15,23,42,.06)",
       }}
     >
       <Stack
         direction={{
           xs: "column",
-          md: "row",
+          lg: "row",
         }}
-        spacing={3}
-        sx={{
-          justifyContent: "space-between",
-        }}
+        spacing={4}
+        justifyContent="space-between"
       >
         <Stack
-          spacing={2}
-          sx={{
-            flex: 1,
-          }}
+          direction="row"
+          spacing={3}
+          flex={1}
         >
-          <Stack
-            direction="row"
-            spacing={2}
+          <Avatar
             sx={{
-              alignItems: "center",
+              width: 72,
+              height: 72,
+              bgcolor: provider.color,
+              fontSize: 28,
+              fontWeight: 700,
             }}
           >
-            <Avatar
-              sx={{
-                width: 52,
-                height: 52,
-                bgcolor: repository.isPrivate
-                  ? "warning.main"
-                  : "primary.main",
-              }}
+            {repository.name?.charAt(0)?.toUpperCase() ?? "R"}
+          </Avatar>
+
+          <Box flex={1}>
+            <Stack
+              direction="row"
+              spacing={1}
+              flexWrap="wrap"
+              alignItems="center"
             >
-              {repository.isPrivate ? (
-                <LockOutlinedIcon />
-              ) : (
-                <PublicIcon />
-              )}
-            </Avatar>
-
-            <Box>
-              <Stack
-                direction="row"
-                spacing={1}
-                useFlexGap
-                sx={{
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                }}
-              >
-                <Typography
-                  variant="h5"
-                  fontWeight={700}
-                >
-                  {repository.name || "Unknown Repository"}
-                </Typography>
-
-                <Chip
-                  size="small"
-                  label={
-                    repository.isPrivate
-                      ? "Private"
-                      : "Public"
-                  }
-                  color={
-                    repository.isPrivate
-                      ? "warning"
-                      : "success"
-                  }
-                />
-              </Stack>
-
               <Typography
+                variant="h4"
+                fontWeight={800}
+              >
+                {repository.name || "Unknown Repository"}
+              </Typography>
+
+              <Chip
+                size="small"
+                label={
+                  repository.isPrivate
+                    ? "Private"
+                    : "Public"
+                }
+                color={
+                  repository.isPrivate
+                    ? "warning"
+                    : "success"
+                }
+              />
+
+              <Chip
+                size="small"
+                label={provider.name}
+                sx={{
+                  bgcolor: provider.color,
+                  color: "#fff",
+                  fontWeight: 600,
+                }}
+              />
+            </Stack>
+
+            <Typography
+              mt={1}
+              color="text.secondary"
+            >
+              {repository.description ||
+                "No description available"}
+            </Typography>
+
+            <Divider sx={{ my: 2 }} />
+
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              flexWrap="wrap"
+            >
+              <Chip
+                icon={<AccountTreeRoundedIcon />}
+                label={
+                  repository.branch || "Unknown Branch"
+                }
+                variant="outlined"
+              />
+
+              <Chip
+                icon={<CodeRoundedIcon />}
+                label={
+                  repository.language ||
+                  "Unknown Language"
+                }
+                variant="outlined"
+              />
+
+              {repository.owner && (
+                <Chip
+                  icon={<SourceRoundedIcon />}
+                  label={repository.owner}
+                  variant="outlined"
+                />
+              )}
+
+              <Chip
+                icon={<UpdateRoundedIcon />}
+                label={
+                  repository.updatedAt || "Unknown"
+                }
+                variant="outlined"
+              />
+            </Stack>
+
+            {repository.commit && (
+              <Typography
+                mt={2}
                 variant="body2"
                 color="text.secondary"
                 sx={{
-                  mt: 0.5,
+                  fontFamily: "monospace",
                 }}
               >
-                {repository.description ??
-                  "No description available"}
-              </Typography>
-            </Box>
-          </Stack>
-
-          <Stack
-            direction="row"
-            spacing={3}
-            useFlexGap
-            sx={{
-              flexWrap: "wrap",
-            }}
-          >
-            <Typography variant="body2">
-              🌿 {repository.branch || "-"}
-            </Typography>
-
-            <Typography variant="body2">
-              {repository.commit || "-"}
-            </Typography>
-
-            <Typography variant="body2">
-              {repository.language || "-"}
-            </Typography>
-
-            {repository.owner && (
-              <Typography variant="body2">
-                👤 {repository.owner}
+                Commit: {repository.commit}
               </Typography>
             )}
-
-            <Typography variant="body2">
-              Updated {repository.updatedAt || "-"}
-            </Typography>
-          </Stack>
+          </Box>
         </Stack>
 
         <Stack
-          sx={{
-            justifyContent: "center",
+          direction={{
+            xs: "row",
+            sm: "column",
           }}
+          spacing={2}
+          justifyContent="center"
         >
           <Button
             variant="contained"
-            endIcon={<OpenInNewIcon />}
+            size="large"
+            endIcon={<OpenInNewRoundedIcon />}
             disabled={!repository.url}
             onClick={handleOpenRepository}
+            sx={{
+              px: 3,
+              borderRadius: 2,
+            }}
           >
             Open Repository
+          </Button>
+
+          <Button
+            variant="outlined"
+            size="large"
+            disabled
+            sx={{
+              borderRadius: 2,
+            }}
+          >
+            Export Report
           </Button>
         </Stack>
       </Stack>

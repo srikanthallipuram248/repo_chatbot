@@ -125,7 +125,7 @@ export default function Login() {
       }
 
       navigate(
-        "/dashboard",
+        "/chat",
         {
           replace: true,
         }
