@@ -8,7 +8,12 @@ import type {
   CreateConversationRequest,
   RenameConversationRequest,
   ChatStreamCallbacks,
+  ChatStreamEventMap,
+  ChatStreamStatus,
 } from "../types/chat.types";
+import { mapChatResponse } from "@/utils/chatResponseMapper";
+
+
 
 /* =========================================================
    API CONFIGURATION
@@ -119,7 +124,12 @@ export const sendMessage = async (
       payload,
     );
 
-  return response.data;
+  return {
+    ...response.data,
+    ...mapChatResponse(
+      response.data,
+    ),
+  };
 };
 
 /* =========================================================
@@ -141,6 +151,25 @@ function getStreamHeaders(): HeadersInit {
   return headers;
 }
 
+function safeParse<T>(
+  data: string,
+): T | null {
+  try {
+    return JSON.parse(data) as T;
+  } catch (error) {
+    if (
+      import.meta.env.DEV
+    ) {
+      console.error(
+        "Failed to parse stream event:",
+        error,
+      );
+    }
+
+    return null;
+  }
+}
+
 function processEvent(
   rawEvent: string,
   callbacks: ChatStreamCallbacks,
@@ -158,57 +187,76 @@ function processEvent(
       }
   }
 
-  data = data.trimEnd();
+  data = data.trim();
 
   switch (eventType) {
-    case "status":
-      try {
-        callbacks.onStatus?.(JSON.parse(data));
-      } catch {
-        // Ignore malformed status events
-      }
-      return false;
+    case "status": {
+      const parsed =
+        safeParse<ChatStreamStatus>(
+          data,
+        );
 
-    case "message":
+      if (parsed) {
+        callbacks.onStatus?.(parsed);
+      }
+
+      return false;
+    }
+
+    case "message": {
       callbacks.onMessage?.(data);
       return false;
+    }
 
-    case "token":
+    case "token": {
       callbacks.onDelta?.(data);
       return false;
+    }
 
-    case "sources":
-      try {
-        callbacks.onSources?.(JSON.parse(data));
-      } catch (err) {
-        console.error(
-          "Failed to parse sources:",
-          err,
+    case "sources": {
+      const parsed =
+        safeParse<
+          ChatStreamEventMap["sources"]
+        >(data);
+
+      if (parsed) {
+        callbacks.onSources?.(
+          parsed.sources,
         );
       }
+
       return false;
+    }
 
-    case "metadata":
-      console.log("METADATA EVENT RECEIVED");
-      console.log("RAW METADATA:", data);
+    case "metadata": {
+      const parsed =
+        safeParse<ChatStreamEventMap["metadata"]>(
+          data,
+        );
 
-      try {
-        const parsed = JSON.parse(data);
-
-        console.log("PARSED METADATA:", parsed);
-
+      if (parsed) {
         callbacks.onMetadata?.(parsed);
-      } catch (err) {
-        console.error("Failed to parse metadata:", err);
       }
 
       return false;
+    }
+
+    case "ui": {
+      const parsed =
+        safeParse<ChatStreamEventMap["ui"]>(
+          data,
+        );
+
+      if (parsed) {
+        callbacks.onUI?.(parsed);
+      }
+
+      return false;
+    }
 
     case "done":
-      console.log("DONE EVENT RECEIVED");
-
       callbacks.onDone?.({
-          status: "completed",
+        status: "completed",
       });
 
       return true;

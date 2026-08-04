@@ -1,6 +1,7 @@
 import type {
   RepositoryDashboardResponse,
 } from "@/api/repositoryApi";
+
 /* =========================================================
    CHAT ROLES
 ========================================================= */
@@ -9,6 +10,18 @@ export type ChatRole =
   | "user"
   | "assistant"
   | "system";
+
+/* =========================================================
+   AI RESPONSE TYPES
+========================================================= */
+
+export type AIResponseType =
+  | "default"
+  | "sql"
+  | "repository"
+  | "document"
+  | "image"
+  | "dashboard";
 
 
 /* =========================================================
@@ -22,13 +35,18 @@ export type ChatMessageStatus =
   | "completed"
   | "failed";
 
-
 /* =========================================================
    CHAT SOURCE
 ========================================================= */
 
 export interface ChatSource {
-  type: "document" | "web";
+  type:
+    | "document"
+    | "repository"
+    | "sql"
+    | "drive"
+    | "image"
+    | "web";
 
   document_id?: string;
 
@@ -45,6 +63,105 @@ export interface ChatSource {
   score?: number;
 
   url?: string;
+
+  mime_type?: string;
+
+  size?: number;
+
+  thumbnail?: string;
+
+  preview_url?: string;
+}
+
+/* =========================================================
+   AI RESPONSE UI
+========================================================= */
+
+export interface ChatMetric {
+  label: string;
+
+  value: string | number;
+
+  trend?:
+    | "up"
+    | "down"
+    | "neutral";
+
+  change?: string;
+
+  color?:
+    | "violet"
+    | "green"
+    | "blue"
+    | "amber"
+    | "red";
+  icon?: string;
+
+  description?: string;
+}
+
+/* =========================================================
+   CHART DATA
+========================================================= */
+
+export interface ChartDataPoint {
+  label: string;
+
+  value: number;
+}
+
+/* =========================================================
+   VISUALIZATION
+========================================================= */
+
+export interface ChatVisualization {
+  available: boolean;
+
+  type:
+    | "line"
+    | "bar"
+    | "pie"
+    | "area"
+    | "table";
+
+  title?: string;
+
+  subtitle?: string;
+
+  data: ChartDataPoint[];
+
+  options?: Record<string, unknown>;
+
+  height?: number;
+
+  width?: number;
+}
+
+/* =========================================================
+   AI ACTIONS
+========================================================= */
+
+export interface ChatAction {
+  id: string;
+
+  label: string;
+
+  icon?: string;
+
+  action:
+    | "copy"
+    | "share"
+    | "save"
+    | "download"
+    | "export_pdf"
+    | "export_word"
+    | "export_excel"
+    | "visualization"
+    | "regenerate"
+    | "speak";
+  disabled?: boolean;
+
+  tooltip?: string;
 }
 
 /* =========================================================
@@ -54,7 +171,6 @@ export interface ChatSource {
 export type ChatMessageType =
   | "text"
   | "repository";
-
 
 export interface RepositoryMessageData {
   repositoryId: string;
@@ -84,12 +200,13 @@ export interface RepositoryMessageData {
   dashboard?: RepositoryDashboardResponse;
 }
 
-
 /* =========================================================
    CHAT MESSAGE
 ========================================================= */
 
 export interface ChatMessage {
+  /* Basic */
+
   id: string;
 
   role: ChatRole;
@@ -98,23 +215,47 @@ export interface ChatMessage {
 
   status: ChatMessageStatus;
 
-  sources: ChatSource[];
+  createdAt: string;
+
+  /* Response */
+
+  response_type?: AIResponseType;
 
   documents_found?: boolean;
 
-  response_type?: string;
-
   actions?: string[];
 
-  createdAt: string;
-
   originalQuestion?: string;
+
+  /* Sources */
+
+  sources: ChatSource[];
+
+  /* Repository */
 
   messageType?: ChatMessageType;
 
   repository?: RepositoryMessageData;
 
+  /* Metadata */
+
   message_metadata?: MessageMetadata;
+
+  /* =========================================================
+     AI UI
+  ========================================================= */
+
+  summary?: string;
+
+  metrics?: ChatMetric[];
+
+  insights?: string[];
+
+  suggestedQuestions?: string[];
+
+  visualization?: ChatVisualization;
+
+  uiActions?: ChatAction[];
 }
 
 /* =========================================================
@@ -131,7 +272,6 @@ export interface Conversation {
   updated_at: string;
 }
 
-
 /* =========================================================
    CREATE CONVERSATION
 ========================================================= */
@@ -139,7 +279,6 @@ export interface Conversation {
 export interface CreateConversationRequest {
   title?: string;
 }
-
 
 /* =========================================================
    RENAME CONVERSATION
@@ -149,9 +288,8 @@ export interface RenameConversationRequest {
   title: string;
 }
 
-
 /* =========================================================
-   MESSAGE HISTORY
+   CONVERSATION MESSAGE
 ========================================================= */
 
 export interface ConversationMessage {
@@ -161,16 +299,34 @@ export interface ConversationMessage {
 
   content: string;
 
+  created_at: string;
+
   sources?: ChatSource[] | null;
 
-  created_at: string;
+  response_type?: AIResponseType;
 
   messageType?: ChatMessageType;
 
   repository?: RepositoryMessageData;
 
   message_metadata?: MessageMetadata;
+
+  summary?: string;
+
+  metrics?: ChatMetric[];
+
+  insights?: string[];
+
+  suggestedQuestions?: string[];
+
+  visualization?: ChatVisualization;
+
+  uiActions?: ChatAction[];
 }
+
+/* =========================================================
+   MESSAGE METADATA
+========================================================= */
 
 export interface MessageMetadata {
   answer_source?: string;
@@ -183,27 +339,28 @@ export interface MessageMetadata {
 
   drive_used?: boolean;
 
+  sql_used?: boolean;
+
   web_used?: boolean;
 
   repository?: {
-      id: string;
+    id: string;
 
-      name: string;
+    name: string;
 
-      url: string;
+    url: string;
 
-      status: string;
+    status: string;
 
-      source_type:
-          | "github"
-          | "gitlab"
-          | "bitbucket"
-          | "azure";
+    source_type:
+      | "github"
+      | "gitlab"
+      | "bitbucket"
+      | "azure";
   };
 
   [key: string]: unknown;
 }
-
 
 /* =========================================================
    CHAT REQUEST
@@ -214,15 +371,10 @@ export interface ChatRequest {
 
   message: string;
 
-  /**
-   * Selected documents for document search.
-   */
   document_ids?: number[];
 
-  /**
-   * Enable web search if document search
-   * does not produce a suitable answer.
-   */
+  repository_id?: string;
+
   web_search?: boolean;
 }
 
@@ -235,15 +387,27 @@ export interface ChatResponse {
 
   answer: string;
 
-  sources: ChatSource[];
+  response_type: AIResponseType;
 
   documents_found: boolean;
 
-  response_type: string;
+  sources: ChatSource[];
 
   actions: string[];
 
   message_metadata?: MessageMetadata;
+
+  summary?: string;
+
+  metrics?: ChatMetric[];
+
+  insights?: string[];
+
+  suggestedQuestions?: string[];
+
+  visualization?: ChatVisualization;
+
+  uiActions?: ChatAction[];
 }
 
 /* =========================================================
@@ -254,11 +418,11 @@ export interface ChatStreamStatus {
   status:
     | "processing"
     | "searching"
-    | "generating";
+    | "generating"
+    | "completed";
 
   message: string;
 }
-
 
 /* =========================================================
    STREAM EVENTS
@@ -282,7 +446,7 @@ export interface ChatStreamEventMap {
   metadata: {
     documents_found: boolean;
 
-    response_type: string;
+    response_type: AIResponseType;
 
     actions: string[];
 
@@ -292,28 +456,52 @@ export interface ChatStreamEventMap {
 
     repository_used?: boolean;
 
+    image_used?: boolean;
+
+    drive_used?: boolean;
+
+    sql_used?: boolean;
+
+    web_used?: boolean;
+
     repository?: {
-        id: string;
+      id: string;
 
-        name: string;
+      name: string;
 
-        url: string;
+      url: string;
 
-        status: string;
+      status: string;
 
-        source_type:
-            | "github"
-            | "gitlab"
-            | "bitbucket"
-            | "azure";
+      source_type:
+        | "github"
+        | "gitlab"
+        | "bitbucket"
+        | "azure";
     };
   };
+
+  ui: {
+    summary?: string;
+
+    metrics?: ChatMetric[];
+
+    insights?: string[];
+
+    suggestedQuestions?: string[];
+
+    visualization?: ChatVisualization;
+
+    uiActions?: ChatAction[];
+  };
+
   done: {
     status: "completed";
   };
 
   error: {
     message: string;
+
     detail?: string;
   };
 }
@@ -321,37 +509,40 @@ export interface ChatStreamEventMap {
 export type ChatStreamEventName =
   keyof ChatStreamEventMap;
 
-
 /* =========================================================
    STREAM CALLBACKS
 ========================================================= */
 
 export interface ChatStreamCallbacks {
   onStatus?: (
-    status: ChatStreamStatus
+    status: ChatStreamStatus,
   ) => void;
 
   onMessage?: (
-    content: string
+    content: string,
   ) => void;
 
   onDelta?: (
-    content: string
+    content: string,
   ) => void;
 
   onSources?: (
-    sources: ChatSource[]
+    sources: ChatSource[],
   ) => void;
 
   onMetadata?: (
-    metadata: ChatStreamEventMap["metadata"]
+    metadata: ChatStreamEventMap["metadata"],
+  ) => void;
+
+  onUI?: (
+    ui: ChatStreamEventMap["ui"],
   ) => void;
 
   onDone?: (
-    data: ChatStreamEventMap["done"]
+    data: ChatStreamEventMap["done"],
   ) => void;
 
   onError?: (
-    error: Error
+    error: Error,
   ) => void;
 }

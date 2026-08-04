@@ -522,20 +522,44 @@ export const useChat = () => {
 
               content: message.content,
 
-              status: "completed" as ChatMessageStatus,
+              status: "completed",
 
-              createdAt: message.created_at ?? new Date().toISOString(),
+              createdAt:
+                message.created_at ??
+                new Date().toISOString(),
 
-              sources: message.sources ?? [],
+              sources:
+                message.sources ?? [],
 
-              messageType: (repository
+              response_type:
+                message.response_type,
+
+              messageType: repository
                 ? "repository"
-                : "text") as ChatMessage["messageType"],
+                : "text",
 
               repository,
 
               message_metadata: metadata,
-            };
+
+              summary:
+                message.summary,
+
+              metrics:
+                message.metrics,
+
+              insights:
+                message.insights,
+
+              suggestedQuestions:
+                message.suggestedQuestions,
+
+              visualization:
+                message.visualization,
+
+              uiActions:
+                message.uiActions,
+          };
           }),
         );
 
@@ -993,25 +1017,62 @@ export const useChat = () => {
               }));
             },
 
+            onUI: (ui) => {
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+
+                  summary:
+                    ui.summary ??
+                    message.summary,
+
+                  metrics:
+                    ui.metrics ??
+                    message.metrics,
+
+                  insights:
+                    ui.insights ??
+                    message.insights,
+
+                  suggestedQuestions:
+                    ui.suggestedQuestions ??
+                    message.suggestedQuestions,
+
+                  visualization:
+                    ui.visualization ??
+                    message.visualization,
+
+                  uiActions:
+                    ui.uiActions ??
+                    message.uiActions,
+                }),
+              );
+            },
+
             onDone: () => {
               setStreamStatus(null);
 
-              let finalAnswer = "";
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => {
+                  if (message.content.trim()) {
+                    void speak(message.content);
+                  }
 
-              updateAssistantMessage(assistantMessage.id, (message) => {
-                finalAnswer = message.content;
+                  return {
+                    ...message,
+                    status: "completed",
+                    response_type:
+                      message.response_type ??
+                      "default",
+                  };
+                },
+              );
 
-                return {
-                  ...message,
-                  status: "completed" as ChatMessageStatus,
-                };
-              });
-
-              if (finalAnswer.trim()) {
-                void speak(finalAnswer);
-              }
-
-              void dispatch(loadAIUsage()).catch(console.error);
+              void dispatch(loadAIUsage()).catch(
+                console.error,
+              );
             },
 
             onError: (streamError: Error) => {
@@ -1069,7 +1130,6 @@ export const useChat = () => {
       isSending,
       loadSessions,
       updateAssistantMessage,
-      loadSessions,
       speak,
       stop,
       handleRepositoryAnalysis,

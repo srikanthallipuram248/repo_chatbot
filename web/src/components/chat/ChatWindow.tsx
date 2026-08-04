@@ -9,6 +9,7 @@ import {
 import {
   useEffect,
   useRef,
+  useState
 } from "react";
 
 import {
@@ -26,6 +27,7 @@ import MessageBubble from "./MessageBubble";
 import type {
   ChatMessage,
   ChatStreamStatus,
+  ChatVisualization
 } from "../../types/chat.types";
 
 import type {
@@ -38,6 +40,10 @@ import type {
 } from "@/api/repositoryApi";
 
 import RepositoryDashboardDialog from "./RepositoryDashboardDialog";
+
+import VisualizationDialog from "./dialogs/VisualizationDialog";
+
+
 
 
 /* =========================================================
@@ -118,6 +124,20 @@ export default function ChatWindow({
 }: ChatWindowProps) {
   const bottomRef =
     useRef<HTMLDivElement>(null);
+  
+
+  const [
+    visualizationOpen,
+    setVisualizationOpen,
+  ] = useState(false);
+
+  const [
+    selectedVisualization,
+    setSelectedVisualization,
+  ] =
+    useState<ChatVisualization | null>(
+      null,
+    );
 
   const aiSettings =
     useAppSelector(selectAISettings);
@@ -167,6 +187,15 @@ export default function ChatWindow({
                   onOpenRepositoryDashboard={
                     onOpenRepositoryDashboard
                   }
+                  onOpenVisualization={(
+                    visualization,
+                  ) => {
+                    setSelectedVisualization(
+                      visualization,
+                    );
+
+                    setVisualizationOpen(true);
+                  }}
                 />
             ))}
 
@@ -254,6 +283,15 @@ export default function ChatWindow({
           open={selectedRepositoryDashboard !== null}
           dashboard={selectedRepositoryDashboard}
           onClose={onCloseRepositoryDashboard}
+      />
+
+      <VisualizationDialog
+        open={visualizationOpen}
+        // visualization={selectedVisualization}
+        onClose={() => {
+          setVisualizationOpen(false);
+          setSelectedVisualization(null);
+        }}
       />
 
     </div>
@@ -351,11 +389,15 @@ interface ChatMessageItemProps {
   message: ChatMessage;
 
   onRepositoryPrompt: (
-    prompt: string
+    prompt: string,
   ) => void;
 
   onOpenRepositoryDashboard: (
-    dashboard: RepositoryDashboardResponse
+    dashboard: RepositoryDashboardResponse,
+  ) => void;
+
+  onOpenVisualization: (
+    visualization: ChatVisualization,
   ) => void;
 }
 
