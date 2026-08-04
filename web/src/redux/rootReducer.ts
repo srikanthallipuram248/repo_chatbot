@@ -1,11 +1,15 @@
 import { combineReducers } from "@reduxjs/toolkit";
 
-import { googleDriveReducer } from "./google_drive";
 import { aiModeReducer } from "./ai_mode";
+import { databaseReducer } from "./database";
+import { googleDriveReducer } from "./google_drive";
 
 const rootReducer = combineReducers({
-    googleDrive: googleDriveReducer,
-    aiMode: aiModeReducer,
+  aiMode: aiModeReducer,
+
+  googleDrive: googleDriveReducer,
+
+  database: databaseReducer,
 });
 
 export default rootReducer;

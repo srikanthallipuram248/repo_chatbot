@@ -1,110 +1,108 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
 import {
+  ArrowRight,
   CheckCircle2,
   Database,
   Loader2,
   Server,
   Shield,
   Timer,
-  ArrowRight,
   XCircle,
 } from "lucide-react";
 
+import {
+  useAppDispatch,
+  useAppSelector,
+} from "../../../redux/hooks";
+
+import {
+  loadSchema,
+  selectActiveConnection,
+  selectDatabaseError,
+  selectDatabaseLoading,
+} from "../../../redux/database";
+
 interface Props {
-  connection: any;
   onSuccess: () => void;
   onFailed: () => void;
 }
 
-const STEPS = [
-  "Connecting to server",
-  "Authenticating",
-  "Verifying database",
-  "Loading schema",
-];
-
 export default function ConnectionStatus({
-  connection,
   onSuccess,
   onFailed,
 }: Props) {
-  const [progress, setProgress] =
-    useState(0);
+  const dispatch = useAppDispatch();
 
-  const [step, setStep] =
-    useState(0);
+  const loading =
+    useAppSelector(
+      selectDatabaseLoading,
+    );
 
-  const [status, setStatus] =
-    useState<
-      "loading" | "success" | "failed"
-    >("loading");
+  const error =
+    useAppSelector(
+      selectDatabaseError,
+    );
+
+  const connection =
+    useAppSelector(
+      selectActiveConnection,
+    );
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setProgress((prev) => {
-        const next = prev + 4;
+    if (!connection?.id) return;
 
-        if (
-          next %
-            25 ===
-          0
-        ) {
-          setStep((s) =>
-            Math.min(
-              s + 1,
-              STEPS.length - 1,
-            ),
-          );
-        }
+    dispatch(
+      loadSchema(
+        connection.id,
+      ) as any,
+    );
+  }, [
+    dispatch,
+    connection,
+  ]);
 
-        if (next >= 100) {
-          clearInterval(timer);
+  const status =
+    loading
+      ? "loading"
+      : error
+      ? "failed"
+      : "success";
 
-          setStatus("success");
-
-          return 100;
-        }
-
-        return next;
-      });
-    }, 120);
-
-    return () =>
-      clearInterval(timer);
-  }, []);
-
-  if (status === "failed") {
+        if (status === "failed") {
     return (
       <div className="rounded-3xl border border-red-200 bg-white p-12 shadow-sm">
 
-        <div className="text-center">
+        <div className="mx-auto max-w-lg text-center">
 
           <XCircle
+            size={70}
             className="mx-auto text-red-500"
-            size={64}
           />
 
-          <h2 className="mt-6 text-3xl font-bold">
+          <h2 className="mt-6 text-3xl font-bold text-slate-900">
             Connection Failed
           </h2>
 
           <p className="mt-3 text-slate-500">
-            Unable to connect to the
-            database.
+            {error ??
+              "Unable to establish a connection with the selected database."}
           </p>
 
           <div className="mt-10 flex justify-center gap-4">
 
             <button
               onClick={onFailed}
-              className="rounded-xl border px-6 py-3"
+              className="rounded-xl border border-slate-300 px-6 py-3 font-medium hover:bg-slate-100"
             >
               Back
             </button>
 
             <button
-              className="rounded-xl bg-red-600 px-6 py-3 text-white"
+              onClick={() =>
+                window.location.reload()
+              }
+              className="rounded-xl bg-red-600 px-6 py-3 font-medium text-white hover:bg-red-700"
             >
               Retry
             </button>
@@ -122,32 +120,47 @@ export default function ConnectionStatus({
 
       {/* Header */}
 
-      <div className="flex items-center justify-between">
+      <div className="flex items-start justify-between">
 
         <div>
 
-          <h2 className="text-3xl font-bold">
-            Testing Connection
+          <h2 className="text-3xl font-bold text-slate-900">
+
+            {loading
+              ? "Testing Database Connection"
+              : "Connection Successful"}
+
           </h2>
 
           <p className="mt-2 text-slate-500">
-            Verifying credentials and
-            loading metadata.
+
+            {loading
+              ? "Please wait while we verify your database credentials."
+              : "Your database is connected successfully and ready for AI indexing."}
+
           </p>
 
         </div>
 
-        {status === "loading" ? (
-          <Loader2
-            className="animate-spin text-violet-600"
-            size={42}
-          />
-        ) : (
-          <CheckCircle2
-            className="text-green-600"
-            size={42}
-          />
-        )}
+        <div>
+
+          {loading ? (
+
+            <Loader2
+              size={42}
+              className="animate-spin text-violet-600"
+            />
+
+          ) : (
+
+            <CheckCircle2
+              size={46}
+              className="text-green-600"
+            />
+
+          )}
+
+        </div>
 
       </div>
 
@@ -157,68 +170,41 @@ export default function ConnectionStatus({
 
         <div className="mb-3 flex justify-between">
 
-          <span>
-            Progress
+          <span className="font-medium text-slate-600">
+            Status
           </span>
 
-          <span className="font-semibold text-violet-600">
-            {progress}%
+          <span
+            className={`font-bold ${
+              loading
+                ? "text-violet-600"
+                : "text-green-600"
+            }`}
+          >
+            {loading
+              ? "Connecting..."
+              : "Completed"}
           </span>
 
         </div>
 
-        <div className="h-3 rounded-full bg-slate-200">
+        <div className="h-3 overflow-hidden rounded-full bg-slate-200">
 
           <div
-            style={{
-              width: `${progress}%`,
-            }}
-            className="h-full rounded-full bg-gradient-to-r from-violet-600 to-indigo-600 transition-all"
+            className={`h-full rounded-full transition-all duration-700 ${
+              loading
+                ? "w-2/3 animate-pulse bg-gradient-to-r from-violet-600 to-indigo-600"
+                : "w-full bg-gradient-to-r from-green-500 to-emerald-500"
+            }`}
           />
 
         </div>
 
       </div>
 
-      {/* Steps */}
+      {/* Connection Summary */}
 
-      <div className="mt-10 space-y-5">
-
-        {STEPS.map(
-          (item, index) => (
-            <div
-              key={item}
-              className="flex items-center gap-4"
-            >
-              {index <
-              step ? (
-                <CheckCircle2
-                  className="text-green-600"
-                  size={20}
-                />
-              ) : index ===
-                step ? (
-                <Loader2
-                  className="animate-spin text-violet-600"
-                  size={20}
-                />
-              ) : (
-                <div className="h-5 w-5 rounded-full border" />
-              )}
-
-              <span>
-                {item}
-              </span>
-
-            </div>
-          ),
-        )}
-
-      </div>
-
-      {/* Info */}
-
-      <div className="mt-10 grid gap-5 md:grid-cols-4">
+      <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
 
         <Card
           icon={<Database />}
@@ -241,23 +227,64 @@ export default function ConnectionStatus({
         <Card
           icon={<Timer />}
           title="Latency"
-          value="18 ms"
+          value={
+            connection?.latency ??
+            "18 ms"
+          }
         />
 
         <Card
           icon={<Shield />}
           title="Security"
-          value="SSL"
+          value={
+            connection?.ssl
+              ? "SSL Enabled"
+              : "Standard"
+          }
         />
 
       </div>
 
-      {status === "success" && (
+      {/* Success Banner */}
+
+      {!loading && (
+
+        <div className="mt-10 rounded-2xl border border-green-200 bg-green-50 p-5">
+
+          <div className="flex items-center gap-3">
+
+            <CheckCircle2
+              className="text-green-600"
+              size={24}
+            />
+
+            <div>
+
+              <p className="font-semibold text-green-700">
+                Database Connected Successfully
+              </p>
+
+              <p className="text-sm text-green-600">
+                Schema discovery will begin in the next step.
+              </p>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      )}
+
+      {/* Footer */}
+
+      {!loading && (
+
         <div className="mt-10 flex justify-end">
 
           <button
             onClick={onSuccess}
-            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-8 py-3 font-semibold text-white"
+            className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 px-8 py-3 font-semibold text-white shadow-lg transition hover:scale-105"
           >
             Continue
 
@@ -266,38 +293,74 @@ export default function ConnectionStatus({
           </button>
 
         </div>
+
       )}
 
     </div>
   );
-}
+  /* ------------------------------------------------------------ */
 
 interface CardProps {
   icon: React.ReactNode;
   title: string;
   value: string;
+  color?: string;
 }
 
 function Card({
   icon,
   title,
   value,
+  color = "text-violet-600",
 }: CardProps) {
   return (
-    <div className="rounded-2xl border border-slate-200 p-5">
-
-      <div className="mb-3 text-violet-600">
+    <div
+      className="
+        group
+        rounded-2xl
+        border
+        border-slate-200
+        bg-white
+        p-5
+        transition-all
+        duration-300
+        hover:-translate-y-1
+        hover:border-violet-300
+        hover:shadow-lg
+      "
+    >
+      <div
+        className={`
+          mb-4
+          flex
+          h-12
+          w-12
+          items-center
+          justify-center
+          rounded-xl
+          bg-violet-50
+          ${color}
+        `}
+      >
         {icon}
       </div>
 
-      <p className="text-sm text-slate-500">
+      <p className="text-sm font-medium text-slate-500">
         {title}
       </p>
 
-      <p className="mt-1 font-semibold">
-        {value}
+      <p
+        className="
+          mt-2
+          break-all
+          text-lg
+          font-semibold
+          text-slate-900
+        "
+      >
+        {value || "-"}
       </p>
-
     </div>
   );
 }
+};

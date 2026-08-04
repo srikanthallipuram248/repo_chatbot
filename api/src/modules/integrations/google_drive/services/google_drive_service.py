@@ -311,9 +311,7 @@ class GoogleDriveService:
         mime_type = metadata["mimeType"]
 
         if self.is_folder(mime_type):
-            raise ValueError(
-                "Folders cannot be downloaded."
-            )
+            return None, metadata
 
         if self.is_google_workspace_file(mime_type):
 

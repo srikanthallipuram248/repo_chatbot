@@ -6,7 +6,7 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
-from src.core.config import AISettings
+from src.core.config import settings
 
 
 class QueryGenerator:
@@ -50,8 +50,8 @@ Response format:
     def __init__(self) -> None:
 
         self.llm = ChatGroq(
-            api_key=AISettings.GROQ_API_KEY,
-            model=AISettings.GROQ_MODEL,
+            api_key=settings.ai.GROQ_API_KEY,
+            model=settings.ai.GROQ_MODEL,
             temperature=0,
         )
 

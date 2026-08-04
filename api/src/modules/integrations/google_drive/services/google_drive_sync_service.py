@@ -121,6 +121,7 @@ class GoogleDriveSyncService:
         user_id: int,
         account_id: int,
         file_id: str,
+        force_upload: bool = False,
     ):
         """
         Import a single Google Drive file.
@@ -150,10 +151,15 @@ class GoogleDriveSyncService:
         drive_service = self._create_drive_service()
 
         try:
-            file_bytes, metadata = drive_service.get_file_bytes(
+            result = drive_service.get_file_bytes(
                 account_id=account.id,
                 file_id=file_id,
             )
+
+            if result[0] is None:
+                return None
+
+            file_bytes, metadata = result
         finally:
             drive_service.close()
 
@@ -167,6 +173,7 @@ class GoogleDriveSyncService:
             title=metadata["name"],
             file_info=file_info,
             uploaded_by=user_id,
+            force_upload=force_upload,
         )
 
         return document
@@ -182,25 +189,36 @@ class GoogleDriveSyncService:
         user_id: int,
         account_id: int,
         file_ids: list[str],
+        force_upload: bool = False,
     ):
         """
         Import multiple Google Drive files.
 
-        Returns
-        -------
-        list[Document]
+        Folders are skipped automatically.
         """
 
         documents = []
 
         for file_id in file_ids:
 
-            document = await self.import_file(
-                user_id=user_id,
-                account_id=account_id,
-                file_id=file_id,
-            )
+            try:
+                document = await self.import_file(
+                    user_id=user_id,
+                    account_id=account_id,
+                    file_id=file_id,
+                    force_upload=force_upload,
+                )
 
-            documents.append(document)
+                if document is not None:
+                    documents.append(document)
+
+            except ValueError as e:
+
+                # Skip Google Drive folders
+                if "Folders cannot be downloaded" in str(e):
+                    print(f"Skipping folder: {file_id}")
+                    continue
+
+                raise
 
         return documents

@@ -8,3 +8,5 @@ class ImportFilesRequest(BaseModel):
         ...,
         min_length=1,
     )
+
+    force_upload: bool = False

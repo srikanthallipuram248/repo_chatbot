@@ -10,7 +10,7 @@ from langchain_groq import ChatGroq
 from src.ai.prompts.intent_prompt import (
     INTENT_SYSTEM_PROMPT,
 )
-from src.core.config import AISettings
+from src.core.config import settings
 from src.modules.chat.constants.chat_intents import (
     ChatIntent,
 )
@@ -130,8 +130,8 @@ class IntentDetector:
     def __init__(self) -> None:
 
         self.llm = ChatGroq(
-            api_key=AISettings.GROQ_API_KEY,
-            model=AISettings.GROQ_MODEL,
+            api_key=settings.ai.GROQ_API_KEY,
+            model=settings.ai.GROQ_MODEL,
             temperature=0,
         )
 

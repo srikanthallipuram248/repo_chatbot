@@ -448,6 +448,7 @@ async def import_google_drive_files(
         user_id=current_user.id,
         account_id=request.account_id,
         file_ids=request.file_ids,
+        force_upload=request.force_upload,
     )
 
     processor = DocumentProcessor(db)

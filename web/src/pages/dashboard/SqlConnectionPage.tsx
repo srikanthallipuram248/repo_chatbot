@@ -8,12 +8,12 @@ import {
 
 import { useNavigate } from "react-router-dom";
 
-import SqlConnectionForm from "@/components/database/SqlConnectionForm";
-import ConnectionStatus from "@/components/database/ConnectionStatus";
-import SchemaPreview from "@/components/database/SchemaPreview";
-import TableSelector from "@/components/database/TableSelector";
-import IndexProgress from "@/components/database/IndexProgress";
-import SqlDashboard from "@/components/database/SqlDashboard";
+import DatabaseConnectionForm from "@/components/database/connections/DatabaseConnectionForm";
+import ConnectionStatus from "@/components/database/connections/ConnectionStatus";
+import SchemaPreview from "@/components/database/schema/SchemaPreview";
+import TableSelector from "@/components/database/schema/TableSelector";
+import IndexProgress from "@/components/database/dashboard/IndexProgress";
+import DatabaseDashboard from "@/components/database/dashboard/DatabaseDashboard";
 
 export type SqlStep =
   | "connect"
@@ -36,7 +36,7 @@ export default function SqlConnectionPage() {
     switch (step) {
       case "connect":
         return (
-          <SqlConnectionForm
+          <DatabaseConnectionForm
             onTestConnection={(
               data,
             ) => {
@@ -91,7 +91,7 @@ export default function SqlConnectionPage() {
 
       case "dashboard":
         return (
-          <SqlDashboard
+          <DatabaseDashboard
             connection={connectionInfo}
           />
         );

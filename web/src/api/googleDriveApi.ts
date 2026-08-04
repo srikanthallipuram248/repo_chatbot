@@ -123,12 +123,14 @@ const googleDriveApi = {
   importFiles(
     accountId: number,
     fileIds: string[],
+    forceUpload = false,
   ) {
     return apiClient.post<
       ApiResponse<ImportFilesResponse>
     >("/google-drive/import", {
       account_id: accountId,
       file_ids: fileIds,
+      force_upload: forceUpload,
     });
   },
 };

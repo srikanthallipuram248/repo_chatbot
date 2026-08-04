@@ -1,33 +1,29 @@
-import { RootState } from "../store";
+import type { RootState } from "../store";
 
-// ============================================
-// Root
-// ============================================
+// =====================================================
+// Root Selector
+// =====================================================
 
 const databaseState = (state: RootState) =>
   state.database;
 
-// ============================================
-// Loading
-// ============================================
+// =====================================================
+// UI
+// =====================================================
 
 export const selectDatabaseLoading = (
   state: RootState,
 ) => databaseState(state).loading;
 
-// ============================================
-// Error
-// ============================================
-
 export const selectDatabaseError = (
   state: RootState,
 ) => databaseState(state).error;
 
-// ============================================
+// =====================================================
 // Connections
-// ============================================
+// =====================================================
 
-export const selectConnections = (
+export const selectDatabaseConnections = (
   state: RootState,
 ) => databaseState(state).connections;
 
@@ -35,19 +31,23 @@ export const selectActiveConnection = (
   state: RootState,
 ) => databaseState(state).activeConnection;
 
-// ============================================
-// Schema
-// ============================================
+export const selectTestConnection = (
+  state: RootState,
+) => databaseState(state).testConnection;
 
-export const selectSchema = (
+// =====================================================
+// Schema
+// =====================================================
+
+export const selectDatabaseSchema = (
   state: RootState,
 ) => databaseState(state).schema;
 
-// ============================================
+// =====================================================
 // Tables
-// ============================================
+// =====================================================
 
-export const selectTables = (
+export const selectDatabaseTables = (
   state: RootState,
 ) => databaseState(state).tables;
 
@@ -58,18 +58,46 @@ export const selectSelectedTables = (
     (table) => table.selected,
   );
 
-// ============================================
-// Index Status
-// ============================================
+// =====================================================
+// Indexing
+// =====================================================
 
 export const selectIndexStatus = (
   state: RootState,
 ) => databaseState(state).indexStatus;
 
-// ============================================
+// =====================================================
+// Dashboard
+// =====================================================
+
+export const selectDatabaseDashboard = (
+  state: RootState,
+) => databaseState(state).dashboard;
+
+// =====================================================
 // Query History
-// ============================================
+// =====================================================
 
 export const selectQueryHistory = (
   state: RootState,
 ) => databaseState(state).queryHistory;
+
+
+// =====================================================
+// Index Progress
+// =====================================================
+
+export const selectIndexProgress = (
+  state: RootState,
+) => databaseState(state).indexStatus.progress;
+
+export const selectIndexStatistics = (
+  state: RootState,
+) => ({
+  processedTables: 0,
+  totalTables: databaseState(state).tables.length,
+  processedChunks: 0,
+  embeddings: 0,
+  etaSeconds: 0,
+});
+

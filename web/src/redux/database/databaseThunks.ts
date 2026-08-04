@@ -1,4 +1,4 @@
-import { AppDispatch } from "../store";
+import type { AppDispatch } from "../store";
 
 import { databaseApi } from "../../api/databaseApi";
 
@@ -11,80 +11,177 @@ import {
   setTables,
   setIndexStatus,
   setQueryHistory,
+  setDashboard,
+  setTestConnection,
 } from "./databaseSlice";
 
+/* ============================================================
+   Error Helper
+============================================================ */
 
-// ============================================
-// Connect Database
-// ============================================
+const getErrorMessage = (
+  error: any,
+  fallback: string,
+): string => {
+
+  return (
+    error?.response?.data?.detail ??
+    error?.message ??
+    fallback
+  );
+
+};
+
+/* ============================================================
+   Connect Database
+============================================================ */
 
 export const connectDatabase =
   (payload: any) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       dispatch(setLoading(true));
+
       dispatch(setError(null));
 
       const response =
-        await databaseApi.connect(payload);
+        await databaseApi.connect(
+          payload,
+        );
 
       dispatch(
-        setActiveConnection(response.data),
+        setActiveConnection(
+          response.data,
+        ),
       );
 
       return response.data;
+
     } catch (error: any) {
+
       dispatch(
         setError(
-          error?.response?.data?.detail ??
+          getErrorMessage(
+            error,
             "Failed to connect database.",
+          ),
         ),
       );
+
       throw error;
+
     } finally {
+
       dispatch(setLoading(false));
+
     }
+
   };
 
+/* ============================================================
+   Test Connection
+============================================================ */
 
-// ============================================
-// Load Connections
-// ============================================
+export const testConnection =
+  (payload: any) =>
+  async (dispatch: AppDispatch) => {
+
+    try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
+      const response =
+        await databaseApi.testConnection(
+          payload,
+        );
+
+      dispatch(
+        setTestConnection(
+          response.data,
+        ),
+      );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Connection test failed.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
+    }
+
+  };
+
+  /* ============================================================
+   Load Connections
+============================================================ */
 
 export const loadConnections =
   () =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       dispatch(setLoading(true));
+
+      dispatch(setError(null));
 
       const response =
         await databaseApi.getConnections();
 
       dispatch(
-        setConnections(response.data),
-      );
-    } catch (error: any) {
-      dispatch(
-        setError(
-          error?.response?.data?.detail ??
-            "Unable to load connections.",
+        setConnections(
+          response.data,
         ),
       );
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load connections.",
+          ),
+        ),
+      );
+
     } finally {
+
       dispatch(setLoading(false));
+
     }
+
   };
-
-
-// ============================================
-// Load Schema
-// ============================================
+  /* ============================================================
+   Load Schema
+============================================================ */
 
 export const loadSchema =
   (connectionId: string) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       dispatch(setLoading(true));
+
+      dispatch(setError(null));
 
       const response =
         await databaseApi.getSchema(
@@ -92,30 +189,47 @@ export const loadSchema =
         );
 
       dispatch(
-        setSchema(response.data),
-      );
-    } catch (error: any) {
-      dispatch(
-        setError(
-          error?.response?.data?.detail ??
-            "Unable to load schema.",
+        setSchema(
+          response.data,
         ),
       );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load database schema.",
+          ),
+        ),
+      );
+
+      throw error;
+
     } finally {
+
       dispatch(setLoading(false));
+
     }
+
   };
 
-
-// ============================================
-// Load Tables
-// ============================================
+/* ============================================================
+   Load Tables
+============================================================ */
 
 export const loadTables =
   (connectionId: string) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       dispatch(setLoading(true));
+
+      dispatch(setError(null));
 
       const response =
         await databaseApi.getTables(
@@ -123,24 +237,36 @@ export const loadTables =
         );
 
       dispatch(
-        setTables(response.data),
-      );
-    } catch (error: any) {
-      dispatch(
-        setError(
-          error?.response?.data?.detail ??
-            "Unable to load tables.",
+        setTables(
+          response.data,
         ),
       );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load database tables.",
+          ),
+        ),
+      );
+
+      throw error;
+
     } finally {
+
       dispatch(setLoading(false));
+
     }
+
   };
-
-
-// ============================================
-// Start Indexing
-// ============================================
+  /* ============================================================
+   Start Database Indexing
+============================================================ */
 
 export const startIndexing =
   (
@@ -148,8 +274,12 @@ export const startIndexing =
     tables: string[],
   ) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       dispatch(setLoading(true));
+
+      dispatch(setError(null));
 
       const response =
         await databaseApi.startIndex(
@@ -157,53 +287,195 @@ export const startIndexing =
           tables,
         );
 
-      return response.data;
-    } catch (error: any) {
+      /*
+       response example
+
+       {
+         jobId: "...",
+         status: "started"
+       }
+      */
+
       dispatch(
-        setError(
-          error?.response?.data?.detail ??
-            "Failed to start indexing.",
+        setIndexStatus(
+          response.data,
         ),
       );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Failed to start database indexing.",
+          ),
+        ),
+      );
+
       throw error;
+
     } finally {
+
       dispatch(setLoading(false));
+
     }
+
   };
 
-
-// ============================================
-// Index Status
-// ============================================
+/* ============================================================
+   Load Index Progress
+============================================================ */
 
 export const loadIndexStatus =
-  (jobId: string) =>
+  (connectionId: string) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
       const response =
-        await databaseApi.getIndexStatus(
-          jobId,
+        await databaseApi.getIndexProgress(
+          connectionId,
         );
 
       dispatch(
-        setIndexStatus(response.data),
+        setIndexStatus(
+          response.data,
+        ),
       );
+
+      return response.data;
+
     } catch (error: any) {
-      console.error(error);
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load indexing progress.",
+          ),
+        ),
+      );
+
+      throw error;
+
     }
+
   };
 
+/* ============================================================
+   Re-index Database
+============================================================ */
 
-// ============================================
-// Query History
-// ============================================
+export const reindexDatabase =
+  (connectionId: string) =>
+  async (dispatch: AppDispatch) => {
+
+    try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
+      const response =
+        await databaseApi.reindex(
+          connectionId,
+        );
+
+      dispatch(
+        setIndexStatus(
+          response.data,
+        ),
+      );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Failed to re-index database.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
+    }
+
+  };
+  /* ============================================================
+   Load Database Dashboard
+============================================================ */
+
+export const loadDatabaseDashboard =
+  (connectionId: string) =>
+  async (dispatch: AppDispatch) => {
+
+    try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
+      const response =
+        await databaseApi.getDashboard(
+          connectionId,
+        );
+
+      dispatch(
+        setDashboard(
+          response.data,
+        ),
+      );
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load database dashboard.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
+    }
+
+  };
+
+/* ============================================================
+   Load Query History
+============================================================ */
 
 export const loadQueryHistory =
   (connectionId: string) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
       const response =
-        await databaseApi.queryHistory(
+        await databaseApi.getQueryHistory(
           connectionId,
         );
 
@@ -212,26 +484,115 @@ export const loadQueryHistory =
           response.data,
         ),
       );
+
+      return response.data;
+
     } catch (error: any) {
-      console.error(error);
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to load query history.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
     }
+
   };
 
+  /* ============================================================
+   Ask Database AI
+============================================================ */
 
-// ============================================
-// Delete Connection
-// ============================================
+export const askDatabaseAI =
+  (
+    connectionId: string,
+    question: string,
+  ) =>
+  async (dispatch: AppDispatch) => {
+
+    try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
+      const response =
+        await databaseApi.askAI({
+          connectionId,
+          question,
+        });
+
+      return response.data;
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Unable to process AI query.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
+    }
+
+  };
+
+/* ============================================================
+   Delete Connection
+============================================================ */
 
 export const deleteConnection =
   (connectionId: string) =>
   async (dispatch: AppDispatch) => {
+
     try {
+
+      dispatch(setLoading(true));
+
+      dispatch(setError(null));
+
       await databaseApi.deleteConnection(
         connectionId,
       );
 
-      dispatch(loadConnections() as any);
-    } catch (error) {
-      console.error(error);
+      await dispatch(
+        loadConnections() as any,
+      );
+
+    } catch (error: any) {
+
+      dispatch(
+        setError(
+          getErrorMessage(
+            error,
+            "Failed to delete connection.",
+          ),
+        ),
+      );
+
+      throw error;
+
+    } finally {
+
+      dispatch(setLoading(false));
+
     }
+
   };

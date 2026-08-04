@@ -34,6 +34,7 @@ from src.core.logging import get_logger
 
 logger = get_logger(__name__)
 
+
 class DocumentService:
     """
     Enterprise Document Service
@@ -129,13 +130,9 @@ class DocumentService:
 
             if file_info is not None:
 
-                self.storage_service.delete_file(
-                    file_info.file_path
-                )
+                self.storage_service.delete_file(file_info.file_path)
 
-            logger.exception(
-                "Failed to upload document."
-            )
+            logger.exception("Failed to upload document.")
 
             raise
 
@@ -149,6 +146,7 @@ class DocumentService:
         title: str,
         file_info: StoredFileInfo,
         uploaded_by: int,
+        force_upload: bool = False,
     ) -> Document:
         """
         Shared document creation pipeline.
@@ -162,53 +160,54 @@ class DocumentService:
             • Amazon S3
         """
 
-        existing = self.repository.get_by_hash(
-            file_info.file_hash
-        )
+        existing = None
 
-        if existing:
+        if not force_upload:
 
-            # Check if the existing file still exists.
-            if not self.storage_service.file_exists(
-                existing.file_path
-            ):
+            existing = self.repository.get_by_hash(
+                file_info.file_hash,
+            )
+
+            if existing:
+
+                if not self.storage_service.file_exists(
+                    existing.file_path,
+                ):
+
+                    logger.warning(
+                        "Removing stale document record %s because the file is missing.",
+                        existing.id,
+                    )
+
+                    self.repository.delete(existing)
+
+                    existing = None
+
+            if existing:
+
+                self.storage_service.delete_file(
+                    file_info.file_path,
+                )
 
                 logger.warning(
-                    "Removing stale document record %s because the file is missing.",
+                    "Duplicate document upload detected: %s",
                     existing.id,
                 )
 
-                self.repository.delete(existing)
-
-                existing = None
-
-        if existing:
-
-            self.storage_service.delete_file(
-                file_info.file_path
-            )
-
-            logger.warning(
-                "Duplicate document upload detected: %s",
-                existing.id,
-            )
-
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "message": (
-                        "This document has already been uploaded. "
-                        "If you modified the document, please upload the updated version."
-                    ),
-                    "document_id": existing.id,
-                    "document_title": existing.title,
-                    "uploaded_at": (
-                        existing.created_at.isoformat()
-                        if getattr(existing, "created_at", None)
-                        else None
-                    ),
-                },
-            )
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "DUPLICATE_DOCUMENT",
+                        "message": "This document has already been uploaded.",
+                        "document_id": existing.id,
+                        "document_title": existing.title,
+                        "uploaded_at": (
+                            existing.created_at.isoformat()
+                            if getattr(existing, "created_at", None)
+                            else None
+                        ),
+                    },
+                )
 
         document = Document(
             title=title,
@@ -223,9 +222,7 @@ class DocumentService:
             processing_status=DocumentStatus.UPLOADED.value,
         )
 
-        document = self.repository.create(
-            document
-        )
+        document = self.repository.create(document)
 
         logger.info(
             "Created document record %s",
@@ -244,9 +241,7 @@ class DocumentService:
         document_id: int,
     ) -> Document:
 
-        document = self.repository.get_by_id(
-            document_id
-        )
+        document = self.repository.get_by_id(document_id)
 
         if document is None:
 
@@ -277,9 +272,7 @@ class DocumentService:
         document_id: int,
     ) -> None:
 
-        document = self.repository.get_by_id(
-            document_id
-        )
+        document = self.repository.get_by_id(document_id)
 
         if document is None:
 
@@ -293,13 +286,9 @@ class DocumentService:
             document.id,
         )
 
-        self.storage_service.delete_file(
-            document.file_path
-        )
+        self.storage_service.delete_file(document.file_path)
 
-        self.repository.delete(
-            document
-        )
+        self.repository.delete(document)
 
         logger.info(
             "Document %s deleted successfully.",

@@ -6,19 +6,18 @@ import googleDriveApi from "../../api/googleDriveApi";
 // --------------------
 
 export const connectGoogleDrive = createAsyncThunk(
-    "googleDrive/connect",
-    async (_, { rejectWithValue }) => {
-        try {
-            const response = await googleDriveApi.login();
+  "googleDrive/connect",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await googleDriveApi.login();
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to connect Google Drive"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ?? "Unable to connect Google Drive",
+      );
     }
+  },
 );
 
 // --------------------
@@ -26,52 +25,49 @@ export const connectGoogleDrive = createAsyncThunk(
 // --------------------
 
 export const loadAccounts = createAsyncThunk(
-    "googleDrive/loadAccounts",
-    async (_, { rejectWithValue }) => {
-        try {
-            const response = await googleDriveApi.getAccounts();
+  "googleDrive/loadAccounts",
+  async (_, { rejectWithValue }) => {
+    try {
+      const response = await googleDriveApi.getAccounts();
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to load Google Drive accounts"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ??
+          "Unable to load Google Drive accounts",
+      );
     }
+  },
 );
 
 export const setDefaultAccount = createAsyncThunk(
-    "googleDrive/setDefaultAccount",
-    async (accountId: number, { rejectWithValue }) => {
-        try {
-            const response =
-                await googleDriveApi.setDefaultAccount(accountId);
+  "googleDrive/setDefaultAccount",
+  async (accountId: number, { rejectWithValue }) => {
+    try {
+      const response = await googleDriveApi.setDefaultAccount(accountId);
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to update default account"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ?? "Unable to update default account",
+      );
     }
+  },
 );
 
 export const disconnectGoogleDrive = createAsyncThunk(
-    "googleDrive/disconnect",
-    async (accountId: number, { rejectWithValue }) => {
-        try {
-            await googleDriveApi.disconnect(accountId);
+  "googleDrive/disconnect",
+  async (accountId: number, { rejectWithValue }) => {
+    try {
+      await googleDriveApi.disconnect(accountId);
 
-            return accountId;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to disconnect account"
-            );
-        }
+      return accountId;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ?? "Unable to disconnect account",
+      );
     }
+  },
 );
 
 // --------------------
@@ -79,38 +75,32 @@ export const disconnectGoogleDrive = createAsyncThunk(
 // --------------------
 
 export interface LoadFilesPayload {
-    accountId: number;
-    folderId?: string;
-    pageSize?: number;
-    pageToken?: string;
+  accountId: number;
+  folderId?: string;
+  pageSize?: number;
+  pageToken?: string;
 }
 
 export const loadFiles = createAsyncThunk(
-    "googleDrive/loadFiles",
-    async (
-        {
-            accountId,
-            folderId,
-            pageSize,
-            pageToken,
-        }: LoadFilesPayload,
-        { rejectWithValue }
-    ) => {
-        try {
-            const response = await googleDriveApi.getFiles(accountId, {
-                folder_id: folderId,
-                page_size: pageSize,
-                page_token: pageToken,
-            });
+  "googleDrive/loadFiles",
+  async (
+    { accountId, folderId, pageSize, pageToken }: LoadFilesPayload,
+    { rejectWithValue },
+  ) => {
+    try {
+      const response = await googleDriveApi.getFiles(accountId, {
+        folder_id: folderId,
+        page_size: pageSize,
+        page_token: pageToken,
+      });
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to load files"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ?? "Unable to load files",
+      );
     }
+  },
 );
 
 // --------------------
@@ -118,37 +108,31 @@ export const loadFiles = createAsyncThunk(
 // --------------------
 
 export interface SearchFilesPayload {
-    accountId: number;
-    keyword: string;
-    pageSize?: number;
+  accountId: number;
+  keyword: string;
+  pageSize?: number;
 }
 
 export const searchFiles = createAsyncThunk(
-    "googleDrive/searchFiles",
-    async (
-        {
-            accountId,
-            keyword,
-            pageSize,
-        }: SearchFilesPayload,
-        { rejectWithValue }
-    ) => {
-        try {
-            const response =
-                await googleDriveApi.searchFiles(
-                    accountId,
-                    keyword,
-                    pageSize
-                );
+  "googleDrive/searchFiles",
+  async (
+    { accountId, keyword, pageSize }: SearchFilesPayload,
+    { rejectWithValue },
+  ) => {
+    try {
+      const response = await googleDriveApi.searchFiles(
+        accountId,
+        keyword,
+        pageSize,
+      );
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to search files"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data?.message ?? "Unable to search files",
+      );
     }
+  },
 );
 
 // --------------------
@@ -156,34 +140,35 @@ export const searchFiles = createAsyncThunk(
 // --------------------
 
 export interface ImportFilesPayload {
-    accountId: number;
-    fileIds: string[];
+  accountId: number;
+  fileIds: string[];
+  forceUpload?: boolean;
 }
 
 export const importFiles = createAsyncThunk(
-    "googleDrive/importFiles",
-    async (
-        {
-            accountId,
-            fileIds,
-        }: ImportFilesPayload,
-        { rejectWithValue }
-    ) => {
-        try {
-            const response =
-                await googleDriveApi.importFiles(
-                    accountId,
-                    fileIds
-                );
+  "googleDrive/importFiles",
+  async (
+    { accountId, fileIds, forceUpload = false }: ImportFilesPayload,
+    { rejectWithValue },
+  ) => {
+    try {
+      const response = await googleDriveApi.importFiles(
+        accountId,
+        fileIds,
+        forceUpload,
+      );
 
-            return response.data.data;
-        } catch (error: any) {
-            return rejectWithValue(
-                error?.response?.data?.message ??
-                    "Unable to import files"
-            );
-        }
+      return response.data.data;
+    } catch (error: any) {
+      return rejectWithValue(
+        error?.response?.data ?? {
+          detail: {
+            message: "Unable to import files",
+          },
+        },
+      );
     }
+  },
 );
 
 // --------------------
@@ -191,10 +176,10 @@ export const importFiles = createAsyncThunk(
 // --------------------
 
 export const refreshGoogleDrive = createAsyncThunk(
-    "googleDrive/refresh",
-    async (_, { dispatch }) => {
-        await dispatch(loadAccounts());
+  "googleDrive/refresh",
+  async (_, { dispatch }) => {
+    await dispatch(loadAccounts());
 
-        return true;
-    }
+    return true;
+  },
 );
