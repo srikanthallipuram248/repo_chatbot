@@ -39,8 +39,12 @@ class SpeechService {
 
     await VoiceManager.initialize();
 
-    // Cancel any current speech
-    this.stop();
+    // Toggle behavior:
+    // if already speaking, stop instead.
+    if (this.synth.speaking) {
+      this.stop();
+      return;
+    }
 
     SpeechQueue.enqueue({
       text,
@@ -97,8 +101,14 @@ class SpeechService {
       this.processQueue();
     };
 
-    utterance.onerror = (error) => {
-      console.error("Speech error:", error);
+    utterance.onerror = (event) => {
+      // Ignore expected interruption when stop() calls cancel()
+      if (event.error !== "interrupted") {
+        console.error(
+          "Speech error:",
+          event,
+        );
+      }
 
       SpeechQueue.setSpeaking(false);
 

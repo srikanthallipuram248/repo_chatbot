@@ -1056,9 +1056,9 @@ export const useChat = () => {
               updateAssistantMessage(
                 assistantMessage.id,
                 (message) => {
-                  if (message.content.trim()) {
-                    void speak(message.content);
-                  }
+                  // if (message.content.trim()) {
+                  //   void speak(message.content);
+                  // }
 
                   return {
                     ...message,

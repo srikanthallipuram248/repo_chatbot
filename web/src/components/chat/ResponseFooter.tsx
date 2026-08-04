@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
+import { useSpeech } from "@/hooks/useSpeech";
+
 import type { ChatMessage } from "@/types/chat.types";
 
 interface ResponseFooterProps {
@@ -39,6 +41,13 @@ export default function ResponseFooter({
   onLike,
   onDislike,
 }: ResponseFooterProps) {
+
+  const {
+    speak,
+    stop,
+    isSpeaking,
+  } = useSpeech();
+
   const [copied, setCopied] =
     useState(false);
 
@@ -224,10 +233,22 @@ export default function ResponseFooter({
               />
 
               <MenuItem
-                icon={
-                  <Volume2 size={16} />
+                icon={<Volume2 size={16} />}
+                label={
+                  isSpeaking
+                    ? "Stop Reading"
+                    : "Read Aloud"
                 }
-                label="Read Aloud"
+                onClick={() => {
+                  setMenuOpen(false);
+
+                  if (isSpeaking) {
+                    stop();
+                    return;
+                  }
+
+                  void speak(message.content);
+                }}
               />
 
               <MenuItem
