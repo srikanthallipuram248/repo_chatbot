@@ -68,6 +68,22 @@ from src.modules.repositories.schemas.repository_request import (
     RepositoryRequest,
 )
 
+from src.modules.chat.services.intent_detector import (
+    intent_detector,
+)
+
+from src.modules.chat.constants.chat_intents import (
+    ChatIntent,
+)
+
+from src.modules.databases.services.database_service import (
+    DatabaseService,
+)
+
+from src.modules.databases.services.database_response_builder import (
+    database_response_builder,
+)
+
 
 from src.core.logging import get_logger
 
@@ -120,6 +136,8 @@ class AIEngine:
         self.embedding_service = EmbeddingService()
 
         self.qdrant_service = QdrantService()
+
+        self.database_service = DatabaseService()
 
         self.repository_detector = self._repository_detector
 
@@ -177,18 +195,47 @@ class AIEngine:
         # --------------------------------------------------
         # Search Uploaded Documents
         # --------------------------------------------------
-        intent = self._detect_intent(
-            question=question,
-            repository_id=repository_id,
-            document_ids=document_ids,
+        # intent = self._detect_intent(
+        #     question=question,
+        #     repository_id=repository_id,
+        #     document_ids=document_ids,
+        # )
+        intent_result = intent_detector.detect(
+            question,
+        )
+
+        intent = intent_result.intent
+
+        logger.info(
+            "Detected intent: %s (%.2f)",
+            intent.value,
+            intent_result.confidence,
         )
         
         search_result = await self._retrieve_context(
+            user_id=user_id,
             question=question,
             intent=intent,
             document_ids=document_ids,
             repository_id=repository_id,
         )
+
+        retrieval_metadata = search_result.get(
+            "metadata",
+            {},
+        )
+
+        database_result = search_result.get("database_result")
+
+        if database_result is not None:
+
+            logger.info(
+                "Returning database response."
+            )
+
+            return database_response_builder.build(
+        database_result,
+    )
 
         documents = search_result.get("documents", [])
         context = search_result.get("context", "")
@@ -208,6 +255,8 @@ class AIEngine:
             "drive_used": False,
             "web_used": False,
         }
+
+        metadata.update(retrieval_metadata)
         
         if sources:
 
@@ -833,8 +882,9 @@ class AIEngine:
     async def _retrieve_context(
         self,
         *,
+        user_id: int,
         question: str,
-        intent: str,
+        intent: ChatIntent,
         repository_id: str | None,
         document_ids: list[int] | None,
     ):
@@ -858,16 +908,43 @@ class AIEngine:
             "documents": [],
         }
 
+        database_result = None
+
         logger.info(
             "Knowledge retrieval started | intent=%s",
-            intent,
+            intent.value,
         )
 
-        # --------------------------------------------------
-        # Repository Search
-        # --------------------------------------------------
+        # ==================================================
+        # DATABASE
+        # ==================================================
 
-        if intent == "repository" and repository_id:
+        if intent == ChatIntent.DATABASE:
+
+            logger.info("Executing database query...")
+
+            database_result = self.database_service.query(
+                connection_id="default",
+                question=question,
+            )
+
+            return {
+                "database_result": database_result,
+                "documents": [],
+                "context": "",
+                "sources": [],
+                "documents_found": True,
+                "metadata": {
+                    "database_used": True,
+                    "answer_source": "database",
+                },
+            }
+
+        # ==================================================
+        # REPOSITORY
+        # ==================================================
+
+        elif intent == ChatIntent.REPOSITORY:
 
             logger.info("Searching repository...")
 
@@ -877,11 +954,11 @@ class AIEngine:
                 knowledge_type="repository",
             )
 
-        # --------------------------------------------------
-        # Image Search
-        # --------------------------------------------------
+        # ==================================================
+        # IMAGE
+        # ==================================================
 
-        elif intent == "image":
+        elif intent == ChatIntent.IMAGE:
 
             logger.info("Searching images...")
 
@@ -890,11 +967,11 @@ class AIEngine:
                 document_ids=document_ids,
             )
 
-        # --------------------------------------------------
-        # Document Search
-        # --------------------------------------------------
+        # ==================================================
+        # DOCUMENT
+        # ==================================================
 
-        elif intent == "document":
+        elif intent == ChatIntent.DOCUMENT:
 
             logger.info("Searching documents...")
 
@@ -903,25 +980,25 @@ class AIEngine:
                 document_ids=document_ids,
             )
 
-        # --------------------------------------------------
-        # General Question
-        # --------------------------------------------------
+        # ==================================================
+        # GENERAL
+        # ==================================================
 
         else:
 
             logger.info(
-                "General question detected. Trying document search."
+                "General question detected. Searching documents..."
             )
 
             document_result = await self._search_documents(
                 question=question,
                 document_ids=document_ids,
             )
-            
-            print("\n========== DOCUMENT SEARCH ==========")
-            print("Documents Found:", len(document_result.get("documents", [])))
-            print("====================================\n")
-        
+
+        # ==================================================
+        # Merge Context
+        # ==================================================
+
         contexts = []
 
         if repository_result.get("context"):
@@ -943,10 +1020,10 @@ class AIEngine:
             )
 
         merged_context = "\n\n".join(contexts)
-        
-        # --------------------------------------------------
+
+        # ==================================================
         # Merge Sources
-        # --------------------------------------------------
+        # ==================================================
 
         merged_sources = []
 
@@ -972,9 +1049,9 @@ class AIEngine:
             seen_sources.add(key)
             merged_sources.append(source)
 
-        # --------------------------------------------------
+        # ==================================================
         # Merge Documents
-        # --------------------------------------------------
+        # ==================================================
 
         merged_documents = []
 
@@ -997,13 +1074,12 @@ class AIEngine:
             seen_documents.add(key)
             merged_documents.append(item)
 
-        # --------------------------------------------------
+        # ==================================================
         # Logging
-        # --------------------------------------------------
+        # ==================================================
 
-        search_time_ms = (
-            time.perf_counter()
-            - search_started
+        elapsed_ms = (
+            time.perf_counter() - search_started
         ) * 1000
 
         logger.info(
@@ -1014,14 +1090,15 @@ class AIEngine:
             len(document_result.get("documents", [])),
             len(image_result.get("documents", [])),
             len(merged_documents),
-            search_time_ms,
+            elapsed_ms,
         )
 
-        # --------------------------------------------------
+        # ==================================================
         # Return
-        # --------------------------------------------------
+        # ==================================================
 
         return {
+            "database_result": database_result,
             "documents": merged_documents,
             "context": merged_context,
             "sources": merged_sources,
@@ -1074,80 +1151,83 @@ class AIEngine:
     
     
     
-    def _detect_intent(
-        self,
-        *,
-        question: str,
-        repository_id: str | None,
-        document_ids: list[int] | None,
-    ) -> str:
+    # def _detect_intent(
+    #     self,
+    #     *,
+    #     question: str,
+    #     repository_id: str | None,
+    #     document_ids: list[int] | None,
+    # ) -> str:
 
-        question = question.lower()
+    #     question = question.lower()
 
-        image_keywords = [
-            "image",
-            "picture",
-            "photo",
-            "diagram",
-            "figure",
-            "logo",
-            "screenshot",
-        ]
+    #     image_keywords = [
+    #         "image",
+    #         "picture",
+    #         "photo",
+    #         "diagram",
+    #         "figure",
+    #         "logo",
+    #         "screenshot",
+    #     ]
 
-        repository_keywords = [
-            "repository",
-            "repo",
-            "github",
-            "gitlab",
-            "project",
-            "architecture",
-            "structure",
-            "folder",
-            "directory",
-            "package",
-            "module",
-            "service",
-            "controller",
-            "router",
-            "endpoint",
-            "model",
-            "schema",
-            "entity",
-            "database",
-            "migration",
-            "class",
-            "function",
-            "method",
-            "api",
-            "source code",
-            "implementation",
-            "code",
-        ]
+    #     repository_keywords = [
+    #         "repository",
+    #         "repo",
+    #         "github",
+    #         "gitlab",
+    #         "project",
+    #         "architecture",
+    #         "structure",
+    #         "folder",
+    #         "directory",
+    #         "package",
+    #         "module",
+    #         "service",
+    #         "controller",
+    #         "router",
+    #         "endpoint",
+    #         "model",
+    #         "schema",
+    #         "entity",
+    #         "database",
+    #         "migration",
+    #         "class",
+    #         "function",
+    #         "method",
+    #         "api",
+    #         "source code",
+    #         "implementation",
+    #         "code",
+    #     ]
 
-        if (
-            repository_id
-            and any(
-                word in question
-                for word in repository_keywords
-            )
-        ):
-            return "repository"
+    #     if (
+    #         repository_id
+    #         and any(
+    #             word in question
+    #             for word in repository_keywords
+    #         )
+    #     ):
+    #         return "repository"
 
-        if any(word in question for word in repository_keywords):
-            return "repository"
+    #     if any(word in question for word in repository_keywords):
+    #         return "repository"
 
-        if any(word in question for word in image_keywords):
-            return "image"
+    #     if any(word in question for word in image_keywords):
+    #         return "image"
 
-        if document_ids:
-            return "document"
+    #     if document_ids:
+    #         return "document"
 
-        return "general"
+    #     return "general"
     
     def _determine_response_type(
         self,
         metadata: dict,
     ) -> ResponseType:
+
+        if metadata.get("database_used"):
+            return ResponseType.DATABASE
 
         if metadata.get("repository_used"):
             return ResponseType.REPOSITORY

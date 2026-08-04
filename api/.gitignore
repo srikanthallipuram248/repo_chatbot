@@ -1,6 +1,22 @@
+# Environment files
 .env
 *.env
 
-api/storage/qdrant/.lock
+# Qdrant storage
 api/storage/qdrant/
+api/storage/qdrant/.lock
 
+# Python cache
+__pycache__/
+**/__pycache__/
+*.py[cod]
+
+# PyCharm
+.idea/
+
+# VS Code
+.vscode/
+
+# Virtual environments
+venv/
+.venv/

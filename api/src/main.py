@@ -107,6 +107,17 @@ from src.modules.repositories.api.repository_dashboard_router import (
     router as repository_dashboard_router,
 )
 
+# Database connection 
+from src.modules.databases.api.database_router import (
+    router as database_router,
+)
+
+from src.modules.databases.api.database_router import (
+    router as database_router,
+)
+
+
+
 logger = get_logger(__name__)
 
 API_PREFIX = settings.app.API_PREFIX
@@ -236,6 +247,16 @@ def register_routers(app: FastAPI) -> None:
         repository_dashboard_router,
         prefix=API_PREFIX,
     )
+    app.include_router(
+        database_router,
+        prefix=API_PREFIX
+    )
+
+    app.include_router(
+        database_router,
+        prefix=API_PREFIX
+    )
+
 
 
 register_routers(app)

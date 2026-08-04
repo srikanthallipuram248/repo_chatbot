@@ -704,6 +704,7 @@ export const useChat = () => {
       } catch (error) {
         setError(getErrorMessage(error));
       } finally {
+        
         setIsSending(false);
       }
     },
