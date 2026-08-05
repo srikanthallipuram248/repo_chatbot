@@ -225,6 +225,39 @@ async function getDocument(
   return data as DocumentDetails;
 }
 
+/* ======================================================
+   DOCUMENT PREVIEW
+====================================================== */
+
+async function previewDocument(
+  id: number,
+): Promise<string> {
+  const response = await fetch(
+    `${API_BASE_URL}/documents/${id}/preview`,
+    {
+      headers: getAuthHeaders(),
+    },
+  );
+
+  if (!response.ok) {
+    const data = await parseJson(response);
+
+    throw new DocumentApiError(
+      getErrorMessage(
+        data,
+        "Unable to preview document.",
+      ),
+      response.status,
+      data,
+    );
+  }
+
+  const blob = await response.blob();
+
+  return URL.createObjectURL(blob);
+}
+
+
 async function deleteDocument(
   id: number,
 ): Promise<void> {
@@ -237,8 +270,7 @@ async function deleteDocument(
   );
 
   if (!response.ok) {
-    const data =
-      await parseJson(response);
+    const data = await parseJson(response);
 
     throw new DocumentApiError(
       getErrorMessage(
@@ -259,6 +291,7 @@ const documentApi = {
   upload: uploadDocument,
   list: getDocuments,
   getById: getDocument,
+  preview: previewDocument,
   delete: deleteDocument,
 };
 
@@ -266,6 +299,7 @@ export {
   uploadDocument,
   getDocuments,
   getDocument,
+  previewDocument,
   deleteDocument,
 };
 

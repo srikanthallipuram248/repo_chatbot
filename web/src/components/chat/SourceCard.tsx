@@ -1,5 +1,6 @@
 import {
   ExternalLink,
+  Eye,
   FileText,
 } from "lucide-react";
 
@@ -7,10 +8,15 @@ import type { ChatSource } from "@/types/chat.types";
 
 interface SourceCardProps {
   source: ChatSource;
+
+  onPreview?: (
+    source: ChatSource,
+  ) => void;
 }
 
 export default function SourceCard({
   source,
+  onPreview,
 }: SourceCardProps) {
   const page =
     source.page ?? source.page_number;
@@ -24,6 +30,9 @@ export default function SourceCard({
     source.score !== undefined
       ? Math.round(source.score * 100)
       : null;
+
+  const canPreview =
+    !!source.document_id;
 
   return (
     <div
@@ -75,9 +84,10 @@ export default function SourceCard({
                 </span>
               )}
 
-              {page !== undefined && source.type && (
-                <span>•</span>
-              )}
+              {page !== undefined &&
+                source.type && (
+                  <span>•</span>
+                )}
 
               {source.type && (
                 <span className="capitalize">
@@ -93,7 +103,42 @@ export default function SourceCard({
 
         {/* Right */}
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+
+          <button
+            type="button"
+            title={
+              canPreview
+                ? "Preview document"
+                : "Preview unavailable"
+            }
+            disabled={!canPreview}
+            onClick={() => {
+              if (canPreview) {
+                onPreview?.(source);
+              }
+            }}
+            className={`
+              flex
+              items-center
+              gap-1.5
+              rounded-lg
+              border
+              px-3
+              py-1.5
+              text-xs
+              font-medium
+              transition-all
+              ${
+                canPreview
+                  ? "border-violet-200 bg-white text-violet-600 hover:border-violet-300 hover:bg-violet-50"
+                  : "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+              }
+            `}
+          >
+            <Eye size={15} />
+            Preview
+          </button>
 
           {score !== null && (
             <span
@@ -116,6 +161,7 @@ export default function SourceCard({
               href={source.url}
               target="_blank"
               rel="noopener noreferrer"
+              title="Open source"
               className="
                 rounded-lg
                 p-2

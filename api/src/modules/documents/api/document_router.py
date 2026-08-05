@@ -11,6 +11,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
+
 from src.core.database import get_db
 from src.modules.authentication.dependencies import (
     get_current_user,
@@ -112,6 +113,23 @@ async def get_document(
         document_id=document_id,
     )
 
+
+# ==========================================================
+# Document Preview
+# ==========================================================
+
+@router.get(
+    "/{document_id}/preview",
+    summary="Preview document",
+)
+async def preview_document(
+    document_id: int,
+    current_user: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
+    return await service.preview_document(
+        document_id=document_id,
+    )
 
 # ==========================================================
 # Processing Status

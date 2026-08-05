@@ -7,6 +7,8 @@ from fastapi import (
     status,
 )
 from sqlalchemy.orm import Session
+from pathlib import Path
+from fastapi.responses import FileResponse
 
 from src.modules.documents.enums.document_status import (
     DocumentStatus,
@@ -261,6 +263,44 @@ class DocumentService:
     ) -> list[Document]:
 
         return self.repository.get_all()
+
+
+
+    # ==========================================================
+    # Preview Document
+    # ==========================================================
+
+    async def preview_document(
+        self,
+        *,
+        document_id: int,
+    ) -> FileResponse:
+
+        document = self.repository.get_by_id(
+            document_id,
+        )
+
+        if document is None:
+
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document not found.",
+            )
+
+        path = Path(document.file_path)
+
+        if not path.exists():
+
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Document file not found.",
+            )
+
+        return FileResponse(
+            path=path,
+            media_type=document.mime_type,
+            filename=document.original_file_name,
+        )
 
     # ==========================================================
     # Delete Document
