@@ -6,9 +6,17 @@ from fastapi import (
     UploadFile,
     status,
 )
+
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+)
+
+from src.modules.documents.services.document_preview_service import (
+    DocumentPreviewService,
+)
+
 from sqlalchemy.orm import Session
-from pathlib import Path
-from fastapi.responses import FileResponse
 
 from src.modules.documents.enums.document_status import (
     DocumentStatus,
@@ -30,6 +38,10 @@ from src.modules.documents.services.document_processor import (
 )
 from src.modules.documents.services.storage_service import (
     StorageService,
+)
+
+from src.modules.documents.repositories.document_chunk_repository import (
+    DocumentChunkRepository,
 )
 
 from src.core.logging import get_logger
@@ -57,6 +69,8 @@ class DocumentService:
         self.db = db
 
         self.repository = DocumentRepository(db)
+
+        self.chunk_repository = DocumentChunkRepository(db)
 
         self.storage_service = StorageService()
 
@@ -254,17 +268,6 @@ class DocumentService:
 
         return document
 
-    # ==========================================================
-    # List Documents
-    # ==========================================================
-
-    async def list_documents(
-        self,
-    ) -> list[Document]:
-
-        return self.repository.get_all()
-
-
 
     # ==========================================================
     # Preview Document
@@ -274,33 +277,79 @@ class DocumentService:
         self,
         *,
         document_id: int,
-    ) -> FileResponse:
+    ):
 
-        document = self.repository.get_by_id(
-            document_id,
+        document = await self.get_document(
+            document_id=document_id,
         )
 
-        if document is None:
+        content, content_type = (
+            DocumentPreviewService.generate_preview(
+                document.file_path,
+            )
+        )
+
+        # PDF
+        if content_type == "application/pdf":
+
+            return FileResponse(
+                path=document.file_path,
+                media_type="application/pdf",
+                filename=document.original_file_name,
+            )
+
+        # Images
+        if content_type == "image":
+
+            return FileResponse(
+                path=document.file_path,
+                media_type=document.mime_type,
+                filename=document.original_file_name,
+            )
+
+        # HTML Preview (DOCX, XLSX, PPTX, TXT, CSV, JSON...)
+        return HTMLResponse(
+            content=content,
+        )
+
+    # ==========================================================
+    # Preview Chunk
+    # ==========================================================
+
+    async def preview_chunk(
+        self,
+        *,
+        chunk_id: int,
+    ):
+
+        chunk = self.chunk_repository.get_by_id(
+            chunk_id,
+        )
+
+        if chunk is None:
 
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Document not found.",
+                detail="Chunk not found.",
             )
 
-        path = Path(document.file_path)
+        return {
+            "document_id": chunk.document_id,
+            "chunk_id": chunk.id,
+            "page": chunk.page_number,
+            "chunk_index": chunk.chunk_index,
+            "content": chunk.text,
+        }
 
-        if not path.exists():
+    # ==========================================================
+    # List Documents
+    # ==========================================================
 
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Document file not found.",
-            )
+    async def list_documents(
+        self,
+    ) -> list[Document]:
 
-        return FileResponse(
-            path=path,
-            media_type=document.mime_type,
-            filename=document.original_file_name,
-        )
+        return self.repository.get_all()
 
     # ==========================================================
     # Delete Document

@@ -85,6 +85,22 @@ class DocumentChunkRepository:
         )
 
     # ======================================================
+    # Get By Chunk Id
+    # ======================================================
+
+    def get_by_id(
+        self,
+        chunk_id: int,
+    ) -> DocumentChunk | None:
+
+        stmt = (
+            select(DocumentChunk)
+            .where(DocumentChunk.id == chunk_id)
+        )
+
+        return self.db.scalar(stmt)
+
+    # ======================================================
     # Count
     # ======================================================
 

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import csv
+import html
+import json
 from pathlib import Path
 
 import mammoth
@@ -9,107 +12,286 @@ from pptx import Presentation
 
 class DocumentPreviewService:
     """
-    Converts supported documents into HTML for browser preview.
+    Generates browser-friendly previews for supported document types.
     """
 
     @staticmethod
-    def generate_preview(file_path: str) -> tuple[str, str]:
-        """
-        Returns:
-            (content, content_type)
-        """
+    def generate_preview(
+        file_path: str,
+    ) -> tuple[str, str]:
 
         path = Path(file_path)
 
         extension = path.suffix.lower()
 
+        # =====================================================
+        # PDF
+        # =====================================================
+
         if extension == ".pdf":
             return file_path, "application/pdf"
+
+        # =====================================================
+        # Images
+        # =====================================================
 
         if extension in {
             ".png",
             ".jpg",
             ".jpeg",
             ".gif",
+            ".bmp",
             ".webp",
         }:
             return file_path, "image"
 
-        if extension == ".txt":
-            return (
-                path.read_text(
-                    encoding="utf-8",
-                    errors="ignore",
-                ),
-                "text/html",
+        # =====================================================
+        # Plain Text
+        # =====================================================
+
+        if extension in {
+            ".txt",
+            ".log",
+        }:
+            text = path.read_text(
+                encoding="utf-8",
+                errors="ignore",
             )
 
-        if extension == ".docx":
-            with open(path, "rb") as file:
-                result = mammoth.convert_to_html(file)
+            html_content = f"""
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            <pre style="white-space:pre-wrap;">
+            {html.escape(text)}
+            </pre>
+            </body>
+            </html>
+            """
 
-            return result.value, "text/html"
+            return html_content, "text/html"
 
-        if extension == ".pptx":
+        # =====================================================
+        # Markdown
+        # =====================================================
 
-            prs = Presentation(path)
+        if extension == ".md":
 
-            html = "<html><body>"
+            text = path.read_text(
+                encoding="utf-8",
+                errors="ignore",
+            )
 
-            for index, slide in enumerate(prs.slides):
+            html_content = f"""
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            <pre style="white-space:pre-wrap;">
+            {html.escape(text)}
+            </pre>
+            </body>
+            </html>
+            """
 
-                html += f"<h2>Slide {index + 1}</h2>"
+            return html_content, "text/html"
 
-                for shape in slide.shapes:
+        # =====================================================
+        # JSON
+        # =====================================================
 
-                    if hasattr(shape, "text"):
+        if extension == ".json":
 
-                        html += (
-                            f"<p>{shape.text}</p>"
+            with open(
+                path,
+                encoding="utf-8",
+            ) as f:
+                data = json.load(f)
+
+            formatted = json.dumps(
+                data,
+                indent=4,
+            )
+
+            html_content = f"""
+            <html>
+            <body style="font-family:Consolas;padding:24px;">
+            <pre>
+            {html.escape(formatted)}
+            </pre>
+            </body>
+            </html>
+            """
+
+            return html_content, "text/html"
+
+        # =====================================================
+        # CSV
+        # =====================================================
+
+        if extension == ".csv":
+
+            html_content = """
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            <table border="1" cellpadding="6" cellspacing="0">
+            """
+
+            with open(
+                path,
+                newline="",
+                encoding="utf-8",
+                errors="ignore",
+            ) as file:
+
+                reader = csv.reader(file)
+
+                for row in reader:
+
+                    html_content += "<tr>"
+
+                    for cell in row:
+
+                        html_content += (
+                            f"<td>{html.escape(str(cell))}</td>"
                         )
 
-            html += "</body></html>"
+                    html_content += "</tr>"
 
-            return html, "text/html"
+            html_content += """
+            </table>
+            </body>
+            </html>
+            """
+
+            return html_content, "text/html"
+
+        # =====================================================
+        # Word
+        # =====================================================
+
+        if extension == ".docx":
+
+            with open(path, "rb") as file:
+
+                result = mammoth.convert_to_html(file)
+
+            html_content = f"""
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            {result.value}
+            </body>
+            </html>
+            """
+
+            return html_content, "text/html"
+
+        # =====================================================
+        # Excel
+        # =====================================================
 
         if extension == ".xlsx":
 
-            wb = load_workbook(
+            workbook = load_workbook(
                 filename=path,
                 data_only=True,
             )
 
-            html = "<html><body>"
+            html_content = """
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            """
 
-            for sheet in wb.worksheets:
+            for sheet in workbook.worksheets:
 
-                html += (
-                    f"<h2>{sheet.title}</h2>"
+                html_content += (
+                    f"<h2>{html.escape(sheet.title)}</h2>"
                 )
 
-                html += "<table border='1' cellpadding='5'>"
+                html_content += """
+                <table border="1"
+                       cellpadding="6"
+                       cellspacing="0"
+                       style="border-collapse:collapse;margin-bottom:24px;">
+                """
 
                 for row in sheet.iter_rows(
                     values_only=True,
                 ):
 
-                    html += "<tr>"
+                    html_content += "<tr>"
 
                     for cell in row:
 
-                        html += (
-                            f"<td>{cell if cell is not None else ''}</td>"
+                        html_content += (
+                            f"<td>{html.escape(str(cell or ''))}</td>"
                         )
 
-                    html += "</tr>"
+                    html_content += "</tr>"
 
-                html += "</table><br/>"
+                html_content += "</table>"
 
-            html += "</body></html>"
+            html_content += "</body></html>"
 
-            return html, "text/html"
+            return html_content, "text/html"
+
+        # =====================================================
+        # PowerPoint
+        # =====================================================
+
+        if extension == ".pptx":
+
+            presentation = Presentation(path)
+
+            html_content = """
+            <html>
+            <body style="font-family:Arial;padding:24px;">
+            """
+
+            for index, slide in enumerate(
+                presentation.slides,
+                start=1,
+            ):
+
+                html_content += (
+                    f"<h2>Slide {index}</h2>"
+                )
+
+                html_content += """
+                <div style="
+                    border:1px solid #ddd;
+                    padding:16px;
+                    margin-bottom:24px;
+                    border-radius:8px;">
+                """
+
+                for shape in slide.shapes:
+
+                    if hasattr(shape, "text"):
+
+                        text = shape.text.strip()
+
+                        if text:
+
+                            html_content += (
+                                f"<p>{html.escape(text)}</p>"
+                            )
+
+                html_content += "</div>"
+
+            html_content += "</body></html>"
+
+            return html_content, "text/html"
+
+        # =====================================================
+        # Unsupported
+        # =====================================================
 
         return (
-            "<h2>Preview not supported.</h2>",
+            """
+            <html>
+            <body style="font-family:Arial;padding:40px;">
+            <h2>Preview not supported.</h2>
+            <p>This document type cannot be previewed.</p>
+            </body>
+            </html>
+            """,
             "text/html",
         )

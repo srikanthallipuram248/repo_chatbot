@@ -131,6 +131,24 @@ async def preview_document(
         document_id=document_id,
     )
 
+
+# ==========================================================
+# Chunk Preview
+# ==========================================================
+
+@router.get(
+    "/chunks/{chunk_id}",
+    summary="Preview original document chunk",
+)
+async def preview_chunk(
+    chunk_id: int,
+    current_user: User = Depends(get_current_user),
+    service: DocumentService = Depends(get_document_service),
+):
+    return await service.preview_chunk(
+        chunk_id=chunk_id,
+    )
+
 # ==========================================================
 # Processing Status
 # ==========================================================
