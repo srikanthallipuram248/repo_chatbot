@@ -64,8 +64,8 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     CLASS_PATTERN = re.compile(
-        r'(?:export\s+default\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)'
-        r'(?:\s+extends\s+([A-Za-z0-9_.$]+))?',
+        r"(?:export\s+default\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)"
+        r"(?:\s+extends\s+([A-Za-z0-9_.$]+))?",
         re.MULTILINE,
     )
 
@@ -74,17 +74,17 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     FUNCTION_PATTERN = re.compile(
-        r'(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+'
-        r'([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)',
+        r"(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+"
+        r"([A-Za-z_][A-Za-z0-9_]*)\s*\((.*?)\)",
         re.MULTILINE,
     )
 
     ARROW_PATTERN = re.compile(
-        r'(?:export\s+)?(?:const|let|var)\s+'
-        r'([A-Za-z_][A-Za-z0-9_]*)'
-        r'(?:\s*:\s*[^=]+)?'
-        r'\s*=\s*(?:async\s*)?'
-        r'\((.*?)\)\s*=>',
+        r"(?:export\s+)?(?:const|let|var)\s+"
+        r"([A-Za-z_][A-Za-z0-9_]*)"
+        r"(?:\s*:\s*[^=]+)?"
+        r"\s*=\s*(?:async\s*)?"
+        r"\((.*?)\)\s*=>",
         re.MULTILINE,
     )
 
@@ -93,18 +93,17 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     REACT_COMPONENT_PATTERN = re.compile(
-        r'(?:export\s+default\s+)?function\s+'
-        r'([A-Z][A-Za-z0-9_]*)\s*\(',
+        r"(?:export\s+default\s+)?function\s+" r"([A-Z][A-Za-z0-9_]*)\s*\(",
         re.MULTILINE,
     )
 
     REACT_ARROW_COMPONENT_PATTERN = re.compile(
-        r'(?:const|let|var)\s+'
-        r'([A-Z][A-Za-z0-9_]*)'
-        r'(?:\s*:\s*React\.FC(?:<.*?>)?)?'
-        r'\s*=\s*'
-        r'(?:async\s*)?'
-        r'\((.*?)\)\s*=>',
+        r"(?:const|let|var)\s+"
+        r"([A-Z][A-Za-z0-9_]*)"
+        r"(?:\s*:\s*React\.FC(?:<.*?>)?)?"
+        r"\s*=\s*"
+        r"(?:async\s*)?"
+        r"\((.*?)\)\s*=>",
         re.MULTILINE,
     )
 
@@ -113,15 +112,14 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     EXPRESS_PATTERN = re.compile(
-        r'(?:router|app)'
-        r'\.(get|post|put|delete|patch|options|head|all|use)'
+        r"(?:router|app)"
+        r"\.(get|post|put|delete|patch|options|head|all|use)"
         r'\s*\(\s*[\'"](.+?)[\'"]',
         re.IGNORECASE,
     )
 
     ROUTE_PATTERN = re.compile(
-        r'route\s*\(\s*[\'"](.+?)[\'"]\s*\)'
-        r'\.(get|post|put|delete|patch)',
+        r'route\s*\(\s*[\'"](.+?)[\'"]\s*\)' r"\.(get|post|put|delete|patch)",
         re.IGNORECASE,
     )
 
@@ -135,8 +133,7 @@ class JavaScriptParser(BaseParser):
     )
 
     NEST_METHOD_PATTERN = re.compile(
-        r'@(Get|Post|Put|Delete|Patch)'
-        r'\s*\(\s*[\'"]?(.*?)[\'"]?\s*\)',
+        r"@(Get|Post|Put|Delete|Patch)" r'\s*\(\s*[\'"]?(.*?)[\'"]?\s*\)',
         re.MULTILINE,
     )
 
@@ -145,8 +142,7 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     NEXT_ROUTE_PATTERN = re.compile(
-        r'export\s+async\s+function\s+'
-        r'(GET|POST|PUT|DELETE|PATCH)',
+        r"export\s+async\s+function\s+" r"(GET|POST|PUT|DELETE|PATCH)",
         re.MULTILINE,
     )
 
@@ -155,12 +151,12 @@ class JavaScriptParser(BaseParser):
     # =====================================================
 
     INTERFACE_PATTERN = re.compile(
-        r'interface\s+([A-Za-z_][A-Za-z0-9_]*)',
+        r"interface\s+([A-Za-z_][A-Za-z0-9_]*)",
         re.MULTILINE,
     )
 
     ENUM_PATTERN = re.compile(
-        r'enum\s+([A-Za-z_][A-Za-z0-9_]*)',
+        r"enum\s+([A-Za-z_][A-Za-z0-9_]*)",
         re.MULTILINE,
     )
 
@@ -180,50 +176,66 @@ class JavaScriptParser(BaseParser):
 
         classes = []
 
-        classes.extend(
-            self._parse_classes(source),
-        )
+        classes.extend(self._parse_classes(source))
+        classes.extend(self._parse_react_components(source))
+        classes.extend(self._parse_interfaces(source))
+        classes.extend(self._parse_enums(source))
 
-        classes.extend(
-            self._parse_react_components(source),
-        )
+        functions = self._parse_functions(source)
 
-        classes.extend(
-            self._parse_interfaces(source),
-        )
+        # Remove duplicate functions
+        seen = set()
+        unique_functions = []
 
-        classes.extend(
-            self._parse_enums(source),
-        )
+        for function in functions:
+            key = (
+                function.name,
+                function.line,
+            )
 
-        functions = []
+            if key in seen:
+                continue
 
-        functions.extend(
-            self._parse_functions(source),
-        )
+            seen.add(key)
+            unique_functions.append(function)
 
-        functions.extend(
-            self._parse_exported_functions(source),
-        )
+        functions = unique_functions
 
         apis = []
 
-        apis.extend(
-            self._parse_apis(source),
-        )
+        apis.extend(self._parse_apis(source))
 
-        apis.extend(
-            self._parse_nestjs_apis(source),
-        )
+        apis.extend(self._parse_nestjs_apis(source))
 
-        apis.extend(
-            self._parse_nextjs_apis(source),
-        )
+        apis.extend(self._parse_nextjs_apis(source))
+
+        seen = set()
+        unique_apis = []
+
+        for api in apis:
+
+            key = (
+                api.method,
+                api.path,
+            )
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+
+            unique_apis.append(api)
+
+        apis = unique_apis
 
         module = ParsedModule(
             file_path=str(file_path),
             module_name=file_path.stem,
-            language="JavaScript",
+            language=(
+                "TypeScript"
+                if file_path.suffix.lower() in [".ts", ".tsx"]
+                else "JavaScript"
+            ),
             source_code=None,
             imports=imports,
             classes=classes,
@@ -284,17 +296,16 @@ class JavaScriptParser(BaseParser):
                         for value in names.replace(
                             "{",
                             "",
-                        ).replace(
+                        )
+                        .replace(
                             "}",
                             "",
-                        ).split(",")
+                        )
+                        .split(",")
                         if value.strip()
                     ],
                     alias=None,
-                    line=source[
-                        : match.start()
-                    ].count("\n")
-                    + 1,
+                    line=source[: match.start()].count("\n") + 1,
                 )
             )
 
@@ -313,10 +324,7 @@ class JavaScriptParser(BaseParser):
                     module=module,
                     names=[variable],
                     alias=variable,
-                    line=source[
-                        : match.start()
-                    ].count("\n")
-                    + 1,
+                    line=source[: match.start()].count("\n") + 1,
                 )
             )
 
@@ -333,15 +341,13 @@ class JavaScriptParser(BaseParser):
                     module=match.group(1),
                     names=[],
                     alias=None,
-                    line=source[
-                        : match.start()
-                    ].count("\n")
-                    + 1,
+                    line=source[: match.start()].count("\n") + 1,
                 )
             )
 
         return imports
         # =====================================================
+
     # Classes
     # =====================================================
 
@@ -358,9 +364,7 @@ class JavaScriptParser(BaseParser):
 
             parent = match.group(2)
 
-            start_line = (
-                source[: match.start()].count("\n") + 1
-            )
+            start_line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_block(
                 source,
@@ -371,11 +375,7 @@ class JavaScriptParser(BaseParser):
                 ParsedClass(
                     name=class_name,
                     line=start_line,
-                    base_classes=(
-                        [parent]
-                        if parent
-                        else []
-                    ),
+                    base_classes=([parent] if parent else []),
                     decorators=[],
                     methods=self._extract_methods(
                         source_code,
@@ -390,7 +390,6 @@ class JavaScriptParser(BaseParser):
             )
 
         return classes
-
 
     # =====================================================
     # React Components
@@ -413,12 +412,7 @@ class JavaScriptParser(BaseParser):
 
             name = match.group(1)
 
-            line = (
-                source[
-                    : match.start()
-                ].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_block(
                 source,
@@ -452,12 +446,7 @@ class JavaScriptParser(BaseParser):
 
             name = match.group(1)
 
-            line = (
-                source[
-                    : match.start()
-                ].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_block(
                 source,
@@ -483,7 +472,6 @@ class JavaScriptParser(BaseParser):
 
         return components
 
-
     # =====================================================
     # TypeScript Interfaces
     # =====================================================
@@ -504,7 +492,7 @@ class JavaScriptParser(BaseParser):
             interfaces.append(
                 ParsedClass(
                     name=name,
-                    line=source[:match.start()].count("\n") + 1,
+                    line=source[: match.start()].count("\n") + 1,
                     base_classes=[],
                     decorators=["interface"],
                     methods=[],
@@ -522,7 +510,6 @@ class JavaScriptParser(BaseParser):
             )
 
         return interfaces
-
 
     # =====================================================
     # TypeScript Enums
@@ -544,7 +531,7 @@ class JavaScriptParser(BaseParser):
             enums.append(
                 ParsedClass(
                     name=name,
-                    line=source[:match.start()].count("\n") + 1,
+                    line=source[: match.start()].count("\n") + 1,
                     base_classes=[],
                     decorators=["enum"],
                     methods=[],
@@ -573,7 +560,7 @@ class JavaScriptParser(BaseParser):
     ) -> list[str]:
 
         pattern = re.compile(
-            r'^\s*(?:async\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(',
+            r"^\s*(?:async\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\(",
             re.MULTILINE,
         )
 
@@ -610,10 +597,7 @@ class JavaScriptParser(BaseParser):
 
         i = first + 1
 
-        while (
-            i < len(source)
-            and depth > 0
-        ):
+        while i < len(source) and depth > 0:
 
             if source[i] == "{":
                 depth += 1
@@ -624,7 +608,6 @@ class JavaScriptParser(BaseParser):
             i += 1
 
         return source[start_index:i]
-
 
     # =====================================================
     # Functions
@@ -647,14 +630,15 @@ class JavaScriptParser(BaseParser):
 
             name = match.group(1)
 
+            # Skip React Components
+            if name and name[0].isupper():
+                continue
+
             args = self._split_arguments(
                 match.group(2),
             )
 
-            line = (
-                source[: match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_block(
                 source,
@@ -668,8 +652,7 @@ class JavaScriptParser(BaseParser):
                     arguments=args,
                     decorators=[],
                     return_type=None,
-                    is_async="async"
-                    in match.group(0),
+                    is_async="async" in match.group(0),
                     is_method=False,
                     docstring=None,
                     source_code=source_code,
@@ -689,14 +672,15 @@ class JavaScriptParser(BaseParser):
 
             name = match.group(1)
 
+            # Skip React Components
+            if name and name[0].isupper():
+                continue
+
             args = self._split_arguments(
                 match.group(2),
             )
 
-            line = (
-                source[: match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_block(
                 source,
@@ -710,73 +694,13 @@ class JavaScriptParser(BaseParser):
                     arguments=args,
                     decorators=[],
                     return_type=None,
-                    is_async="async"
-                    in match.group(0),
-                    is_method=False,
-                    docstring=None,
-                    source_code=source_code,
-                    metadata={
-                        "language": "javascript",
-                        "type": "arrow_function",
-                    },
-                )
-            )
-
-        return functions
-
-
-
-    # =====================================================
-    # Exported Functions
-    # =====================================================
-
-    def _parse_exported_functions(
-        self,
-        source: str,
-    ) -> list[ParsedFunction]:
-
-        functions: list[ParsedFunction] = []
-
-        pattern = re.compile(
-            r'export\s+(?:default\s+)?'
-            r'(?:async\s+)?function\s+'
-            r'([A-Za-z_][A-Za-z0-9_]*)'
-            r'\((.*?)\)',
-            re.MULTILINE,
-        )
-
-        for match in pattern.finditer(source):
-
-            name = match.group(1)
-
-            args = self._split_arguments(
-                match.group(2),
-            )
-
-            line = (
-                source[:match.start()].count("\n")
-                + 1
-            )
-
-            source_code = self._extract_block(
-                source,
-                match.start(),
-            )
-
-            functions.append(
-                ParsedFunction(
-                    name=name,
-                    line=line,
-                    arguments=args,
-                    decorators=["export"],
-                    return_type=None,
                     is_async="async" in match.group(0),
                     is_method=False,
                     docstring=None,
                     source_code=source_code,
                     metadata={
                         "language": "javascript",
-                        "exported": True,
+                        "type": "arrow_function",
                     },
                 )
             )
@@ -801,7 +725,6 @@ class JavaScriptParser(BaseParser):
             if argument.strip()
         ]
 
-
     # =====================================================
     # Express / REST APIs
     # =====================================================
@@ -825,10 +748,7 @@ class JavaScriptParser(BaseParser):
 
             path = match.group(2)
 
-            line = (
-                source[: match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             source_code = self._extract_api_statement(
                 source,
@@ -865,10 +785,7 @@ class JavaScriptParser(BaseParser):
 
             path = match.group(1)
 
-            line = (
-                source[: match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             apis.append(
                 ParsedAPI(
@@ -885,8 +802,6 @@ class JavaScriptParser(BaseParser):
             )
 
         return apis
-
-
 
     # =====================================================
     # NestJS APIs
@@ -916,10 +831,7 @@ class JavaScriptParser(BaseParser):
 
             route = match.group(2)
 
-            line = (
-                source[:match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             apis.append(
                 ParsedAPI(
@@ -940,7 +852,6 @@ class JavaScriptParser(BaseParser):
 
         return apis
 
-
     # =====================================================
     # Next.js APIs
     # =====================================================
@@ -958,10 +869,7 @@ class JavaScriptParser(BaseParser):
 
             method = match.group(1)
 
-            line = (
-                source[:match.start()].count("\n")
-                + 1
-            )
+            line = source[: match.start()].count("\n") + 1
 
             apis.append(
                 ParsedAPI(
@@ -977,7 +885,6 @@ class JavaScriptParser(BaseParser):
                 )
             )
 
-
         return apis
 
     # =====================================================
@@ -990,23 +897,14 @@ class JavaScriptParser(BaseParser):
     ) -> str:
 
         patterns = [
-
             # router.get("/", login)
-
             r",\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)",
-
             # router.get("/", auth.login)
-
             r",\s*[A-Za-z_][A-Za-z0-9_]*\.([A-Za-z_][A-Za-z0-9_]*)",
-
             # router.get("/", async function login()
-
             r"function\s+([A-Za-z_][A-Za-z0-9_]*)",
-
             # router.get("/", (req,res)=>{})
-
             r"=>",
-
         ]
 
         for pattern in patterns:

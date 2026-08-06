@@ -76,42 +76,27 @@ class ChatGraph:
         question = question.strip()
 
         if not question:
-            raise ValueError(
-                "Question cannot be empty."
-            )
+            raise ValueError("Question cannot be empty.")
 
         state: GraphState = {
             "documents_found": bool(context),
             "question": question,
             "history": history or [],
-
             # AI Configuration
             "provider": provider or settings.ai.DEFAULT_PROVIDER,
             "model": model or settings.ai.GROQ_MODEL,
-            "temperature": (
-                temperature
-                if temperature is not None
-                else 0.2
-            ),
-            "max_tokens": (
-                max_tokens
-                if max_tokens is not None
-                else 2048
-            ),
+            "temperature": (temperature if temperature is not None else 0.2),
+            "max_tokens": (max_tokens if max_tokens is not None else 2048),
             "ai_enabled": ai_enabled,
-
             # Retrieved Context
             "context": context,
             "sources": sources or [],
             "document_ids": None,
-
             # Web Search
             "web_search": web_search,
-
             # Generation
             "answer": "",
             "usage": {},
-
             # Metadata
             "metadata": metadata or {},
             "confidence": 0.0,

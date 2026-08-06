@@ -100,8 +100,14 @@ class RepositoryAnalysisService:
             repository_id,
             repository_path,
         )
+        
+        print("\n========== SCANNED FILES ==========")
+        print("Count:", len(scanned_files))
 
-        print("Scanned files:", len(scanned_files))
+        for file in scanned_files[:10]:
+            print(file.path)
+
+        print("===================================")
 
         print("3. Starting parser")
 
@@ -110,6 +116,10 @@ class RepositoryAnalysisService:
             root,
             scanned_files,
         )
+        
+        print("\n========== PARSED MODULES ==========")
+        print("Count:", len(parsed_modules))
+        print("===================================")
         print("Parsed modules:", len(parsed_modules))
 
         print("5. Running analysis pipeline")
@@ -247,12 +257,20 @@ class RepositoryAnalysisService:
             scanned_files=scanned_files,
             parsed_modules=parsed_modules,
         )
+        
+        print("\n========== STATISTICS ==========")
+        print(statistics)
+        print("================================")
 
         logger.info("Running language analyzer...")
 
         languages = self.language_analyzer.analyze(
             scanned_files=scanned_files,
         )
+        
+        print("\n========== LANGUAGES ==========")
+        print(languages)
+        print("================================")
 
         logger.info("Running framework analyzer...")
 
@@ -265,6 +283,10 @@ class RepositoryAnalysisService:
         architecture = self.architecture_analyzer.analyze(
             repository_path=repository_path,
         )
+        
+        print("\n========== ARCHITECTURE ==========")
+        print(architecture)
+        print("================================")
 
         logger.info("Running dependency analyzer...")
 
@@ -279,6 +301,10 @@ class RepositoryAnalysisService:
             scanned_files=scanned_files,
             parsed_modules=parsed_modules,
         )
+        
+        print("\n========== HEALTH ==========")
+        print(health)
+        print("================================")
 
         return {
             "statistics": statistics,

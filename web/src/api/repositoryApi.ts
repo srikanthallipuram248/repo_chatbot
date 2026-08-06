@@ -33,24 +33,28 @@ export interface RepositoryStatusResponse {
 =========================================================== */
 
 export interface RepositoryStatistics {
-  files: number;
-  directories: number;
-  lines_of_code: number;
-  classes: number;
-  functions: number;
-  apis: number;
+  total_files: number;
+  total_directories: number;
+  total_lines: number;
+
+  total_classes: number;
+  total_functions: number;
+  total_apis: number;
+
   test_files: number;
   source_files: number;
   config_files: number;
   documentation_files: number;
   empty_files: number;
+
   total_size_bytes: number;
   average_file_size_bytes: number;
   average_lines_per_file: number;
+
   largest_file: string | null;
   largest_file_size_bytes: number;
+
   primary_language: string | null;
-  languages: Record<string, number>;
 }
 
 export interface RepositoryLanguage {
@@ -420,6 +424,7 @@ class RepositoryApi {
     repositoryId: string,
     path: string,
   ): Promise<RepositoryFileResponse> {
+
     const response = await apiClient.get(
       `/repositories/${repositoryId}/file`,
       {
@@ -429,7 +434,7 @@ class RepositoryApi {
       },
     );
 
-    return response.data.data;
+    return response.data.data ?? response.data;
   }
 
 

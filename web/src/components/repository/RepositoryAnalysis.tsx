@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 
-import {
-  Alert,
-  Box,
-  CircularProgress,
-  Paper,
-  Tab,
-  Tabs,
-} from "@mui/material";
+import { Alert, Box, CircularProgress, Paper, Tab, Tabs } from "@mui/material";
 
 import repositoryApi from "@/api/repositoryApi";
 
-import type {
-  RepositoryDashboardResponse,
-} from "@/api/repositoryApi";
+import type { RepositoryDashboardResponse } from "@/api/repositoryApi";
 
 import RepositoryOverview from "./RepositoryOverview";
 import RepositoryExplorer from "./explorer/RepositoryExplorer";
@@ -35,62 +26,78 @@ type RepositoryTab =
 export default function RepositoryAnalysis({
   repositoryId,
 }: RepositoryAnalysisProps) {
-
   const [repository, setRepository] =
-    useState<RepositoryDashboardResponse | null>(
-      null,
-    );
+    useState<RepositoryDashboardResponse | null>(null);
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [error, setError] =
-    useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
-  const [tab, setTab] =
-    useState<RepositoryTab>("overview");
+  const [error, setError] = useState("");
+
+  const [tab, setTab] = useState<RepositoryTab>("overview");
+
+  const isCompleted =
+    repository?.repository.status?.toLowerCase() === "completed";
 
   const loadRepository = useCallback(
-    async () => {
-
+    async (initial = false) => {
       try {
-
-        setLoading(true);
+        if (initial) {
+          setLoading(true);
+        } else {
+          setRefreshing(true);
+        }
 
         setError("");
 
         const dashboard =
-          await repositoryApi.getRepositoryDashboard(
-            repositoryId,
-          );
+          await repositoryApi.getRepositoryDashboard(repositoryId);
 
-        setRepository(
-          dashboard,
-        );
+        console.log("========== DASHBOARD ==========");
+        console.log(dashboard);
+        console.log("Statistics", dashboard.statistics);
+        console.log("===============================");
 
+        setRepository(dashboard);
       } catch (err) {
-
         console.error(err);
 
-        setError(
-          "Unable to load repository dashboard.",
-        );
-
+        setError("Unable to load repository dashboard.");
       } finally {
-
-        setLoading(false);
-
+        if (initial) {
+          setLoading(false);
+        } else {
+          setRefreshing(false);
+        }
       }
-
     },
     [repositoryId],
   );
 
   useEffect(() => {
-
-    loadRepository();
-
+    void loadRepository(true);
   }, [loadRepository]);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+
+    if (isCompleted) {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (!refreshing) {
+        void loadRepository(false);
+      }
+    }, 3000);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [loading, refreshing, isCompleted, loadRepository]);
 
   if (loading) {
     return (
@@ -108,19 +115,11 @@ export default function RepositoryAnalysis({
   }
 
   if (error) {
-    return (
-      <Alert severity="error">
-        {error}
-      </Alert>
-    );
+    return <Alert severity="error">{error}</Alert>;
   }
 
   if (!repository) {
-    return (
-      <Alert severity="warning">
-        Repository not found.
-      </Alert>
-    );
+    return <Alert severity="warning">Repository not found.</Alert>;
   }
 
   return (
@@ -129,8 +128,20 @@ export default function RepositoryAnalysis({
         bgcolor: "#F5F7FB",
         borderRadius: 4,
         p: 3,
+        position: "relative",
       }}
     >
+      {refreshing && (
+        <CircularProgress
+          size={20}
+          sx={{
+            position: "absolute",
+            right: 20,
+            top: 20,
+          }}
+        />
+      )}
+
       <Paper
         elevation={0}
         sx={{
@@ -140,67 +151,36 @@ export default function RepositoryAnalysis({
       >
         <Tabs
           value={tab}
-          onChange={(_, value) =>
-            setTab(value)
-          }
+          onChange={(_, value) => setTab(value)}
           variant="scrollable"
           scrollButtons="auto"
         >
-          <Tab
-            value="overview"
-            label="Overview"
-          />
+          <Tab value="overview" label="Overview" />
 
-          <Tab
-            value="explorer"
-            label="Explorer"
-          />
+          <Tab value="explorer" label="Explorer" />
 
-          <Tab
-            value="architecture"
-            label="Architecture"
-          />
+          <Tab value="architecture" label="Architecture" />
 
-          <Tab
-            value="dependency"
-            label="Dependencies"
-          />
+          <Tab value="dependency" label="Dependencies" />
 
-          <Tab
-            value="symbols"
-            label="Symbols"
-          />
+          <Tab value="symbols" label="Symbols" />
         </Tabs>
       </Paper>
 
-      {tab === "overview" && (
-        <RepositoryOverview
-          repository={repository}
-        />
-      )}
+      {tab === "overview" && <RepositoryOverview repository={repository} />}
 
-      {tab === "explorer" && (
-        <RepositoryExplorer
-          repositoryId={repositoryId}
-        />
-      )}
+      {tab === "explorer" && <RepositoryExplorer repositoryId={repositoryId} />}
 
       {tab === "architecture" && (
-        <RepositoryArchitectureGraph
-          repositoryId={repositoryId}
-        />
+        <RepositoryArchitectureGraph repositoryId={repositoryId} />
       )}
 
       {tab === "dependency" && (
-        <RepositoryDependencyGraph
-          repositoryId={repositoryId}
-        />
+        <RepositoryDependencyGraph repositoryId={repositoryId} />
       )}
 
       {tab === "symbols" && (
-        <RepositorySymbolExplorer
-          repositoryId={repositoryId}
-        />
+        <RepositorySymbolExplorer repositoryId={repositoryId} />
       )}
     </Box>
   );

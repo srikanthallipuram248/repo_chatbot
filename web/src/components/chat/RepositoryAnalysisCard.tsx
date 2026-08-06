@@ -477,12 +477,12 @@ export default function RepositoryAnalysisCard({
                     lineHeight: 1.8,
                   }}
                 >
-                completed
-                  ? (
-                      dashboard?.summary ??
-                      "Repository indexed successfully."
-                    )
-                  : "Repository is currently being analyzed. AI summary will appear after indexing completes."  
+                  {completed
+                    ? (
+                        dashboard?.summary ??
+                        "Repository indexed successfully."
+                      )
+                    : "Repository is currently being analyzed. AI summary will appear after indexing completes."}
                 </Typography>
               </Box>
 
@@ -549,7 +549,7 @@ export default function RepositoryAnalysisCard({
                   variant="h4"
                   fontWeight={800}
                 >
-                  {dashboard?.statistics?.files ?? 0}
+                  {dashboard?.statistics?.total_files ?? 0}
                 </Typography>
 
                 <Typography
@@ -911,9 +911,9 @@ export default function RepositoryAnalysisCard({
                   color="text.secondary"
                   mt={0.5}
                 >
-                 completed
-                  ? "Your repository has been successfully indexed. You can now explore architecture, APIs, dependencies and AI insights."
-                  : "Repository indexing is currently running. This page will automatically become fully available after processing finishes."
+                  {completed
+                    ? "Your repository has been successfully indexed. You can now explore architecture, APIs, dependencies and AI insights."
+                    : "Repository indexing is currently running. This page will automatically become fully available after processing finishes."}
                 </Typography>
               </Box>
             </Stack>

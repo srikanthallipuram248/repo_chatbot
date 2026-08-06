@@ -52,10 +52,7 @@ class ProviderFactory:
         Return a cached AI provider instance.
         """
 
-        provider_name = (
-            provider
-            or settings.ai.DEFAULT_PROVIDER
-        ).strip().lower()
+        provider_name = (provider or settings.ai.DEFAULT_PROVIDER).strip().lower()
 
         if provider_name not in cls._provider_classes:
 
@@ -64,9 +61,7 @@ class ProviderFactory:
                 provider_name,
             )
 
-            raise ValueError(
-                f"Unsupported AI provider: {provider_name}"
-            )
+            raise ValueError(f"Unsupported AI provider: {provider_name}")
 
         if provider_name not in cls._providers:
 
@@ -75,17 +70,11 @@ class ProviderFactory:
                 provider_name,
             )
 
-            provider_class = cls._provider_classes[
-                provider_name
-            ]
+            provider_class = cls._provider_classes[provider_name]
 
-            cls._providers[
-                provider_name
-            ] = provider_class()
+            cls._providers[provider_name] = provider_class()
 
-        return cls._providers[
-            provider_name
-        ]
+        return cls._providers[provider_name]
 
     @classmethod
     def clear_provider_cache(cls) -> None:
@@ -96,7 +85,7 @@ class ProviderFactory:
         """
 
         cls._providers.clear()
-    
+
     @classmethod
     def register_provider(
         cls,
@@ -107,9 +96,7 @@ class ProviderFactory:
         Register a new AI provider.
         """
 
-        cls._provider_classes[
-            name.lower()
-        ] = provider
+        cls._provider_classes[name.lower()] = provider
 
         logger.info(
             "Registered AI provider: %s",
@@ -135,10 +122,7 @@ class ProviderFactory:
         Return a cached OCR provider instance.
         """
 
-        provider_name = (
-            provider
-            or settings.ocr.OCR_PROVIDER
-        ).strip().lower()
+        provider_name = (provider or settings.ocr.OCR_PROVIDER).strip().lower()
 
         if provider_name not in cls._ocr_provider_classes:
 
@@ -147,9 +131,7 @@ class ProviderFactory:
                 provider_name,
             )
 
-            raise ValueError(
-                f"Unsupported OCR provider: {provider_name}"
-            )
+            raise ValueError(f"Unsupported OCR provider: {provider_name}")
 
         if provider_name not in cls._ocr_providers:
 
@@ -158,17 +140,11 @@ class ProviderFactory:
                 provider_name,
             )
 
-            provider_class = cls._ocr_provider_classes[
-                provider_name
-            ]
+            provider_class = cls._ocr_provider_classes[provider_name]
 
-            cls._ocr_providers[
-                provider_name
-            ] = provider_class()
+            cls._ocr_providers[provider_name] = provider_class()
 
-        return cls._ocr_providers[
-            provider_name
-        ]
+        return cls._ocr_providers[provider_name]
 
     @classmethod
     def clear_ocr_provider_cache(cls) -> None:
@@ -179,8 +155,7 @@ class ProviderFactory:
         """
 
         cls._ocr_providers.clear()
-    
-    
+
     @classmethod
     def register_ocr_provider(
         cls,
@@ -191,9 +166,7 @@ class ProviderFactory:
         Register a new OCR provider.
         """
 
-        cls._ocr_provider_classes[
-            name.lower()
-        ] = provider
+        cls._ocr_provider_classes[name.lower()] = provider
 
         logger.info(
             "Registered OCR provider: %s",

@@ -35,7 +35,7 @@ class GroqProvider(BaseProvider):
         api_key=settings.ai.GROQ_API_KEY,
         timeout=60,
     )
-        
+
     def __init__(self) -> None:
         self.client = self._client
 
@@ -56,19 +56,10 @@ class GroqProvider(BaseProvider):
         """
 
         return (
-            model or settings.ai.MODEL,
-            (
-                settings.ai.TEMPERATURE
-                if temperature is None
-                else temperature
-            ),
-            (
-                settings.ai.MAX_TOKENS
-                if max_tokens is None
-                else max_tokens
-            ),
+            model or settings.ai.GROQ_MODEL,
+            settings.ai.TEMPERATURE if temperature is None else temperature,
+            settings.ai.MAX_TOKENS if max_tokens is None else max_tokens,
         )
-
 
     def _build_usage(
         self,
@@ -97,12 +88,7 @@ class GroqProvider(BaseProvider):
         )
 
         logger.info(
-            (
-                "Groq usage | "
-                "prompt=%d "
-                "completion=%d "
-                "total=%d"
-            ),
+            ("Groq usage | " "prompt=%d " "completion=%d " "total=%d"),
             prompt_tokens,
             completion_tokens,
             total_tokens,
@@ -131,12 +117,10 @@ class GroqProvider(BaseProvider):
         Generate a complete response from Groq.
         """
 
-        model, temperature, max_tokens = (
-            self._resolve_generation_config(
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            )
+        model, temperature, max_tokens = self._resolve_generation_config(
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
         )
 
         logger.info(
@@ -147,6 +131,12 @@ class GroqProvider(BaseProvider):
         started = time.perf_counter()
 
         try:
+            
+            logger.info(
+                "Calling Groq API | model=%s | messages=%d",
+                model,
+                len(messages),
+            )
 
             response = await self.client.chat.completions.create(
                 model=model,
@@ -157,14 +147,12 @@ class GroqProvider(BaseProvider):
             )
 
         except Exception as exc:
-
             logger.exception(
-                "Groq generation failed."
+                "Groq API failed | model=%s | error=%s",
+                model,
+                str(exc),
             )
-
-            raise RuntimeError(
-                f"Groq generation failed: {exc}"
-            ) from exc
+            raise
 
         logger.info(
             "Groq generation completed in %.2f ms",
@@ -173,9 +161,7 @@ class GroqProvider(BaseProvider):
 
         if not response.choices:
 
-            logger.error(
-                "Groq returned no choices."
-            )
+            logger.error("Groq returned no choices.")
 
             return {
                 "answer": "",
@@ -203,20 +189,14 @@ class GroqProvider(BaseProvider):
 
         # Remove extra blank lines
         answer = "\n\n".join(
-            part.strip()
-            for part in answer.split("\n\n")
-            if part.strip()
+            part.strip() for part in answer.split("\n\n") if part.strip()
         )
 
         if not answer:
 
-            logger.warning(
-                "Groq returned an empty response."
-            )
+            logger.warning("Groq returned an empty response.")
 
-        usage = self._build_usage(
-            getattr(response, "usage", None)
-        )
+        usage = self._build_usage(getattr(response, "usage", None))
 
         return {
             "answer": answer,
@@ -245,12 +225,10 @@ class GroqProvider(BaseProvider):
         Stream response tokens from Groq.
         """
 
-        model, temperature, max_tokens = (
-            self._resolve_generation_config(
-                model=model,
-                temperature=temperature,
-                max_tokens=max_tokens,
-            )
+        model, temperature, max_tokens = self._resolve_generation_config(
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
         )
 
         logger.info(
@@ -291,13 +269,9 @@ class GroqProvider(BaseProvider):
 
         except Exception as exc:
 
-            logger.exception(
-                "Groq streaming failed."
-            )
+            logger.exception("Groq streaming failed.")
 
-            raise RuntimeError(
-                f"Groq streaming failed: {exc}"
-            ) from exc
+            raise RuntimeError(f"Groq streaming failed: {exc}") from exc
 
         logger.info(
             "Groq streaming completed in %.2f ms",

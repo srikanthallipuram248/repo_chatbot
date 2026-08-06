@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 from uuid import UUID
-
 from sqlalchemy.orm import Session
 
 from src.core.logging import get_logger
@@ -206,12 +205,12 @@ class RepositoryFileService:
 
     @staticmethod
     def _detect_language(
-        extension: str,
+        file_path: Path,
     ) -> str:
         """
-        Detect programming language.
+        Detect programming language from file extension.
         """
-        
+
         mapping = {
             ".py": "Python",
             ".ts": "TypeScript",
@@ -233,11 +232,13 @@ class RepositoryFileService:
             ".md": "Markdown",
             ".sql": "SQL",
             ".sh": "Shell",
-            ".dockerfile": "Docker",
             ".php": "PHP",
+            ".dockerfile": "Docker",
         }
 
+        extension = file_path.suffix.lower()
+
         return mapping.get(
-            extension.lower(),
+            extension,
             "Text",
         )

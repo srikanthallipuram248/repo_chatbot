@@ -37,7 +37,6 @@ class ChatService:
     # ---------------------------------------------------------
 
     # _graph = ChatGraph()
-    
 
     def __init__(self, db: Session):
 
@@ -73,9 +72,7 @@ class ChatService:
         )
 
         if not question:
-            raise ValueError(
-                "Question cannot be empty."
-            )
+            raise ValueError("Question cannot be empty.")
 
         history = await self._prepare_chat(
             conversation_id=conversation_id,
@@ -87,24 +84,25 @@ class ChatService:
         # Execute Graph
         # -----------------------------------------------------
 
-        result = await self.ai_engine.execute(
-            user_id=user_id,
-            conversation_id=conversation_id,
-            question=question,
-            history=history,
-            document_ids=document_ids,
-            repository_id=repository_id,
-            web_search=web_search,
-        )
+        try:
+            result = await self.ai_engine.execute(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                question=question,
+                history=history,
+                document_ids=document_ids,
+                repository_id=repository_id,
+                web_search=web_search,
+            )
+        except Exception:
+            logger.exception("ChatService failed")
+            raise
 
         # -----------------------------------------------------
         # Save repository assistant response immediately
         # -----------------------------------------------------
 
-        if (
-            result.metadata
-            and result.metadata.get("repository_used")
-        ):
+        if result.metadata and result.metadata.get("repository_used"):
             await self._save_assistant_message(
                 conversation_id=conversation_id,
                 content=result.answer,
@@ -124,19 +122,15 @@ class ChatService:
         # Save Assistant Message
         # -----------------------------------------------------
 
-        if not (
-            result.metadata
-            and result.metadata.get("repository_used")
-        ):
+        if not (result.metadata and result.metadata.get("repository_used")):
             await self._save_assistant_message(
                 conversation_id=conversation_id,
                 content=result.answer or "",
                 sources=result.sources,
                 message_metadata=result.metadata,
             )
-        
-        return result
 
+        return result
 
     # ==========================================================
     # Streaming Chat
@@ -156,9 +150,7 @@ class ChatService:
         question = question.strip()
 
         if not question:
-            raise ValueError(
-                "Question cannot be empty."
-            )
+            raise ValueError("Question cannot be empty.")
 
         history = await self._prepare_chat(
             conversation_id=conversation_id,
@@ -212,7 +204,6 @@ class ChatService:
             message_metadata=message_metadata,
         )
 
-
     # ===========================================
     # Helpers
     # ===========================================
@@ -254,9 +245,7 @@ class ChatService:
 
         print("✓ create_user_message() finished")
 
-        history = await self.memory.get_history(
-            conversation_id
-        )
+        history = await self.memory.get_history(conversation_id)
         print("History loaded:", len(history))
         print("========== _prepare_chat END ==========\n")
 
@@ -271,12 +260,9 @@ class ChatService:
         """
 
         return [
-            source.model_dump()
-            if hasattr(source, "model_dump")
-            else source
+            source.model_dump() if hasattr(source, "model_dump") else source
             for source in sources
         ]
-
 
     async def _save_assistant_message(
         self,
@@ -292,9 +278,7 @@ class ChatService:
 
         try:
 
-            serialized_sources = self._serialize_sources(
-                sources
-            )
+            serialized_sources = self._serialize_sources(sources)
 
             await self.message_service.create_assistant_message(
                 conversation_id=conversation_id,
@@ -303,7 +287,8 @@ class ChatService:
                 message_metadata=message_metadata,
             )
 
-        except Exception:
+        except Exception as e:
             logger.exception(
-                "Failed to save assistant message."
+                "Failed to save assistant message: %s",
+                e,
             )

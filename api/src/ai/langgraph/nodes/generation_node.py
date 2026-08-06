@@ -54,10 +54,7 @@ class GenerationNode:
         # Optional Web Search
         # --------------------------------------------------
 
-        if (
-            state.get("web_search", False)
-            and not state.get("context")
-        ):
+        if state.get("web_search", False) and not state.get("context"):
             await self._perform_web_search(state)
 
         # --------------------------------------------------
@@ -96,14 +93,12 @@ class GenerationNode:
                     ),
                 },
             )
-        
+
         logger.debug(
             "Prompt built | history=%d | context_chars=%d | knowledge=%s",
             len(state["history"]),
             len(state["context"]),
-            ", ".join(knowledge_types)
-            if knowledge_types
-            else "general",
+            ", ".join(knowledge_types) if knowledge_types else "general",
         )
 
         # --------------------------------------------------
@@ -146,9 +141,7 @@ class GenerationNode:
 
         except Exception:
 
-            logger.exception(
-                "Web search failed."
-            )
+            logger.exception("Web search failed.")
 
             return
 
@@ -167,9 +160,7 @@ class GenerationNode:
             context_parts.append(response.answer)
 
         existing_urls = {
-            source.get("url")
-            for source in state["sources"]
-            if source.get("url")
+            source.get("url") for source in state["sources"] if source.get("url")
         }
 
         for result in response.results:
@@ -197,9 +188,7 @@ class GenerationNode:
         if existing_context and web_context:
 
             state["context"] = (
-                existing_context
-                + "\n\n===== WEB SEARCH =====\n\n"
-                + web_context
+                existing_context + "\n\n===== WEB SEARCH =====\n\n" + web_context
             )
 
         elif web_context:
@@ -234,9 +223,7 @@ class GenerationNode:
 
         except Exception:
 
-            logger.exception(
-                "Provider generation failed."
-            )
+            logger.exception("Provider generation failed.")
 
             raise
 
@@ -265,21 +252,12 @@ class GenerationNode:
             return state
 
         if not isinstance(result, dict):
-            raise RuntimeError(
-                "Invalid provider response."
-            )
+            raise RuntimeError("Invalid provider response.")
 
-        state["answer"] = (
-            result.get("answer") or ""
-        ).strip()
+        state["answer"] = (result.get("answer") or "").strip()
 
-        state["usage"] = (
-            result.get("usage") or {}
-        )
-        
-        state["metadata"] = (
-            result.get("metadata")
-            or state.get("metadata", {})
-        )
+        state["usage"] = result.get("usage") or {}
+
+        state["metadata"] = result.get("metadata") or state.get("metadata", {})
 
         return state

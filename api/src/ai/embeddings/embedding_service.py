@@ -157,16 +157,21 @@ class EmbeddingService:
         self,
         texts: Sequence[str],
     ) -> list[list[float]]:
-        """
-        Encode multiple texts.
-        """
+
+        logger.info("Embedding started")
+        logger.info("Documents: %d", len(texts))
 
         embeddings = self.model.encode(
             list(texts),
             normalize_embeddings=True,
             convert_to_numpy=True,
             batch_size=settings.qdrant.EMBEDDING_BATCH_SIZE,
-            show_progress_bar=False,
+            show_progress_bar=True,
         )
 
+        logger.info("Embedding finished")
+        logger.info("Vectors: %d", len(embeddings))
+
         return embeddings.tolist()
+    
+    

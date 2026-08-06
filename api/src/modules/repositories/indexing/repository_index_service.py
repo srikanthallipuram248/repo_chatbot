@@ -79,9 +79,13 @@ class RepositoryIndexService:
                 start + len(batch),
             )
 
+            print("\n========== START EMBEDDING ==========")
+
             embeddings = self._generate_embeddings(
                 batch,
             )
+
+            print("========== END EMBEDDING ==========\n")
             
             print("\n========== EMBEDDINGS ==========")
             print("Batch Size :", len(batch))
@@ -108,9 +112,15 @@ class RepositoryIndexService:
 
             print("================================\n")
 
-            total_indexed += self._upsert_points(
+            print("\n========== START QDRANT ==========")
+
+            indexed = self._upsert_points(
                 points,
             )
+
+            print("========== END QDRANT ==========")
+
+            total_indexed += indexed
             
             print("\n========== INDEXING ==========")
             print("Indexed So Far :", total_indexed)

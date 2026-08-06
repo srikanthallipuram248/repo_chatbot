@@ -201,6 +201,18 @@ class RepositoryArchitectureService:
                     }
                 )
 
+            elif directory["files"] >= 2:
+
+                modules.append(
+                    {
+                        "id": directory["path"],
+                        "name": directory["name"],
+                        "type": "directory",
+                        "path": directory["path"],
+                        "files": directory["files"],
+                    }
+                )
+
         return modules
 
     def _build_dependencies(
@@ -208,11 +220,22 @@ class RepositoryArchitectureService:
         modules: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
         """
-        Build simple architecture relationships.
+        Build repository architecture relationships.
+
+        Relationships:
+        Repository
+            ├── Module
+            └── Parent Module -> Child Module
         """
 
-        dependencies = []
+        dependencies: list[dict[str, Any]] = []
 
+        module_paths = {
+            module["path"]: module
+            for module in modules
+        }
+
+        # Repository -> Module
         for module in modules:
 
             dependencies.append(
@@ -222,6 +245,26 @@ class RepositoryArchitectureService:
                     "type": "contains",
                 }
             )
+
+        # Parent -> Child
+        for module in modules:
+
+            path = PurePosixPath(module["path"])
+
+            if len(path.parts) <= 1:
+                continue
+
+            parent_path = str(path.parent)
+
+            if parent_path in module_paths:
+
+                dependencies.append(
+                    {
+                        "source": module_paths[parent_path]["name"],
+                        "target": module["name"],
+                        "type": "contains",
+                    }
+                )
 
         return dependencies
 

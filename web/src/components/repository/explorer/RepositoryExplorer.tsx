@@ -118,6 +118,9 @@ export default function RepositoryExplorer({
         node.path,
       );
 
+      console.log("FILE RESPONSE");
+      console.log(response);
+
       setSelectedFile(response);
 
       setSelectedPath(node.path);

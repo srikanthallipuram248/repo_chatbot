@@ -170,33 +170,25 @@ export default function HealthCard({
         label: "Source Files",
         value: Math.min(safeHealth.source_files, 100),
         color: "#22C55E",
-        icon: (
-          <VerifiedOutlinedIcon fontSize="small" />
-        ),
+        icon: <VerifiedOutlinedIcon fontSize="small" />,
       },
       {
-        label: "Source Files",
-        value: Math.min(safeHealth.source_files, 100),
+        label: "Documentation",
+        value: Math.min(safeHealth.documentation_coverage, 100),
         color: "#3B82F6",
-        icon: (
-          <SpeedOutlinedIcon fontSize="small" />
-        ),
+        icon: <SpeedOutlinedIcon fontSize="small" />,
       },
       {
-        label: "Source Files",
-        value: Math.min(safeHealth.source_files, 100),
+        label: "Health Score",
+        value: Math.min(safeHealth.health_score, 100),
         color: "#8B5CF6",
-        icon: (
-          <SecurityOutlinedIcon fontSize="small" />
-        ),
+        icon: <SecurityOutlinedIcon fontSize="small" />,
       },
       {
-        label: "Source Files",
-        value: Math.min(safeHealth.source_files, 100),
+        label: "Configuration",
+        value: safeHealth.has_ci ? 100 : 0,
         color: "#F59E0B",
-        icon: (
-          <BugReportOutlinedIcon fontSize="small" />
-        ),
+        icon: <BugReportOutlinedIcon fontSize="small" />,
       },
     ],
     [safeHealth],
@@ -282,7 +274,7 @@ export default function HealthCard({
             lineHeight: 1,
           }}
         >
-          {safeHealth.health_score.toFixed(1)}
+          {(safeHealth.health_score ?? 0).toFixed(1)}
         </Typography>
 
         <Typography
@@ -295,9 +287,9 @@ export default function HealthCard({
 
       {/* Metrics */}
       <Stack spacing={2}>
-        {metrics.map((metric) => (
+        {metrics.map((metric, index) => (
           <HealthMetric
-            key={metric.label}
+            key={`${metric.label}-${index}`}
             label={metric.label}
             value={metric.value}
             icon={metric.icon}

@@ -249,6 +249,15 @@ class StatisticsAnalyzer:
             apis,
             (time.perf_counter() - started) * 1000,
         )
+        
+        print("\n========== STATISTICS RESULT ==========")
+        print("Files:", len(scanned_files))
+        print("Directories:", len(directories))
+        print("Lines:", total_lines)
+        print("Classes:", classes)
+        print("Functions:", functions)
+        print("Apis:", apis)
+        print("======================================")
 
         return StatisticsAnalysis(
             files=len(scanned_files),

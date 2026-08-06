@@ -118,31 +118,56 @@ const formatNumber = (value: number) =>
 export default function RepositoryStats({
   statistics,
 }: RepositoryStatsProps) {
-  const safeStats: RepositoryStatistics = {
-    files: statistics?.files ?? 0,
-    directories: statistics?.directories ?? 0,
-    lines_of_code: statistics?.lines_of_code ?? 0,
-    classes: statistics?.classes ?? 0,
-    functions: statistics?.functions ?? 0,
-    apis: statistics?.apis ?? 0,
-    test_files: statistics?.test_files ?? 0,
-    source_files: statistics?.source_files ?? 0,
-    config_files: statistics?.config_files ?? 0,
-    documentation_files: statistics?.documentation_files ?? 0,
-    empty_files: statistics?.empty_files ?? 0,
-    total_size_bytes: statistics?.total_size_bytes ?? 0,
+  const safeStats = {
+    files: statistics?.total_files ?? 0,
+
+    directories:
+      statistics?.total_directories ?? 0,
+
+    lines_of_code:
+      statistics?.total_lines ?? 0,
+
+    classes:
+      statistics?.total_classes ?? 0,
+
+    functions:
+      statistics?.total_functions ?? 0,
+
+    apis:
+      statistics?.total_apis ?? 0,
+
+    test_files:
+      statistics?.test_files ?? 0,
+
+    source_files:
+      statistics?.source_files ?? 0,
+
+    config_files:
+      statistics?.config_files ?? 0,
+
+    documentation_files:
+      statistics?.documentation_files ?? 0,
+
+    empty_files:
+      statistics?.empty_files ?? 0,
+
+    total_size_bytes:
+      statistics?.total_size_bytes ?? 0,
+
     average_file_size_bytes:
       statistics?.average_file_size_bytes ?? 0,
+
     average_lines_per_file:
       statistics?.average_lines_per_file ?? 0,
+
     largest_file:
       statistics?.largest_file ?? null,
+
     largest_file_size_bytes:
       statistics?.largest_file_size_bytes ?? 0,
+
     primary_language:
       statistics?.primary_language ?? null,
-    languages:
-      statistics?.languages ?? {},
   };
 
   const cards = [

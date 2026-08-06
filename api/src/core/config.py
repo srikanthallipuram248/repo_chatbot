@@ -167,7 +167,7 @@ class AISettings(BaseConfig):
 
     MAX_TOKENS: int = 4096
 
-    MODEL: str = GROQ_MODEL
+    # MODEL: str = GROQ_MODEL
 
 
     # ======================================================
@@ -212,7 +212,7 @@ class AISettings(BaseConfig):
     # Embeddings
     # ======================================================
 
-    EMBEDDING_BATCH_SIZE: int = 32
+    # EMBEDDING_BATCH_SIZE: int = 32
 
     EMBEDDING_DEVICE: str = "cpu"
 
@@ -262,7 +262,7 @@ class QdrantSettings(BaseConfig):
 
     EMBEDDING_MODEL: str = "BAAI/bge-m3"
     EMBEDDING_DIMENSION: int = 1024
-    EMBEDDING_BATCH_SIZE: int = 32
+    EMBEDDING_BATCH_SIZE: int = 8
     EMBEDDING_DEVICE: str = "cpu"
 
     VECTOR_DISTANCE: str = "COSINE"

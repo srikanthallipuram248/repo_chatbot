@@ -47,10 +47,9 @@ class QdrantService:
     • Metadata filtering
     • Document deletion
     """
-    
 
     def __init__(self):
-        
+
         self.collection_name = settings.qdrant.QDRANT_COLLECTION
 
         print("\n******** USING QDRANT SERVICE ********")
@@ -58,9 +57,7 @@ class QdrantService:
         print("Collection:", self.collection_name)
         print("*************************************\n")
 
-        self.embedding_dimension = (
-            settings.qdrant.EMBEDDING_DIMENSION
-        )
+        self.embedding_dimension = settings.qdrant.EMBEDDING_DIMENSION
 
         self.default_score_threshold = getattr(
             settings.qdrant,
@@ -68,9 +65,7 @@ class QdrantService:
             0.4,
         )
 
-        storage_path = Path(
-            settings.qdrant.QDRANT_STORAGE_PATH
-        )
+        storage_path = Path(settings.qdrant.QDRANT_STORAGE_PATH)
 
         storage_path.mkdir(
             parents=True,
@@ -85,9 +80,7 @@ class QdrantService:
 
         self.client = QdrantService._client
 
-        logger.debug(
-            "Qdrant client initialized."
-        )
+        logger.debug("Qdrant client initialized.")
 
         if not QdrantService._collection_initialized:
 
@@ -103,16 +96,11 @@ class QdrantService:
 
         collections = self.client.get_collections()
 
-        collection_names = [
-            collection.name
-            for collection in collections.collections
-        ]
+        collection_names = [collection.name for collection in collections.collections]
 
         if self.collection_name in collection_names:
 
-            info = self.client.get_collection(
-                self.collection_name
-            )
+            info = self.client.get_collection(self.collection_name)
 
             vectors = info.config.params.vectors
 
@@ -125,14 +113,11 @@ class QdrantService:
                 return
 
             logger.warning(
-                "Embedding dimension changed. "
-                "Recreating collection '%s'.",
+                "Embedding dimension changed. " "Recreating collection '%s'.",
                 self.collection_name,
             )
 
-            self.client.delete_collection(
-                self.collection_name
-            )
+            self.client.delete_collection(self.collection_name)
 
         logger.info(
             "Creating Qdrant collection '%s'.",
@@ -146,7 +131,7 @@ class QdrantService:
                 distance=Distance.COSINE,
             ),
         )
-        
+
         self._create_payload_index(DOCUMENT_ID, "integer")
         self._create_payload_index(WORKSPACE_ID, "integer")
         self._create_payload_index(UPLOADED_BY, "integer")
@@ -187,9 +172,7 @@ class QdrantService:
             self.collection_name,
         )
 
-        self.client.delete_collection(
-            self.collection_name
-        )
+        self.client.delete_collection(self.collection_name)
 
         QdrantService._collection_initialized = False
 
@@ -207,9 +190,7 @@ class QdrantService:
 
             self.client.get_collections()
 
-            logger.debug(
-                "Qdrant health check passed."
-            )
+            logger.debug("Qdrant health check passed.")
 
             return True
 
@@ -240,7 +221,7 @@ class QdrantService:
                 f"Expected {self.embedding_dimension}, "
                 f"got {len(embedding)}."
             )
-        
+
         try:
 
             self.client.upsert(
@@ -256,9 +237,7 @@ class QdrantService:
 
         except Exception:
 
-            logger.exception(
-                "Failed to insert vectors into Qdrant."
-            )
+            logger.exception("Failed to insert vectors into Qdrant.")
 
             raise
 
@@ -274,7 +253,7 @@ class QdrantService:
 
         if not chunks:
             return 0
-        
+
         points: list[PointStruct] = []
 
         for chunk in chunks:
@@ -313,7 +292,7 @@ class QdrantService:
                 collection_name=self.collection_name,
                 points=points[start : start + batch_size],
             )
-            
+
             print("\n========== UPSERT ==========")
             print("Batch Size :", len(points[start : start + batch_size]))
 
@@ -330,7 +309,7 @@ class QdrantService:
 
             print("Total Qdrant Points :", count)
             print("================================\n")
-            
+
             count = self.client.count(
                 collection_name=self.collection_name,
                 exact=True,
@@ -340,9 +319,7 @@ class QdrantService:
 
             logger.info(
                 "Inserted %d vectors into Qdrant.",
-                len(
-                    points[start : start + batch_size]
-                ),
+                len(points[start : start + batch_size]),
             )
         return len(points)
 
@@ -358,7 +335,7 @@ class QdrantService:
         score_threshold: Optional[float] = None,
         filters: Optional[dict[str, Any]] = None,
     ) -> list[dict[str, Any]]:
-        
+
         if len(embedding) != self.embedding_dimension:
             raise ValueError(
                 f"Invalid embedding dimension. "
@@ -371,7 +348,7 @@ class QdrantService:
             if score_threshold is not None
             else self.default_score_threshold
         )
-        
+
         print("\n========== QDRANT DEBUG ==========")
         print("Client Type:", type(self.client))
         print("Has query_points:", hasattr(self.client, "query_points"))
@@ -389,39 +366,29 @@ class QdrantService:
                 must_conditions.append(
                     FieldCondition(
                         key=DOCUMENT_ID,
-                        match=MatchAny(
-                            any=document_ids
-                        ),
+                        match=MatchAny(any=document_ids),
                     )
                 )
 
-            workspace_id = filters.get(
-                "workspace_id"
-            )
+            workspace_id = filters.get("workspace_id")
 
             if workspace_id is not None:
 
                 must_conditions.append(
                     FieldCondition(
                         key=WORKSPACE_ID,
-                        match=MatchValue(
-                            value=workspace_id
-                        ),
+                        match=MatchValue(value=workspace_id),
                     )
                 )
 
-            uploaded_by = filters.get(
-                "uploaded_by"
-            )
+            uploaded_by = filters.get("uploaded_by")
 
             if uploaded_by is not None:
 
                 must_conditions.append(
                     FieldCondition(
                         key=UPLOADED_BY,
-                        match=MatchValue(
-                            value=uploaded_by
-                        ),
+                        match=MatchValue(value=uploaded_by),
                     )
                 )
 
@@ -437,11 +404,8 @@ class QdrantService:
                         ),
                     )
                 )
-            
-            
-            knowledge_type = filters.get(
-                "knowledge_type"
-            )
+
+            knowledge_type = filters.get("knowledge_type")
 
             if isinstance(
                 knowledge_type,
@@ -467,8 +431,7 @@ class QdrantService:
                         ),
                     )
                 )
-            
-            
+
             file_type = filters.get("file_type")
 
             if file_type:
@@ -481,7 +444,7 @@ class QdrantService:
                         ),
                     )
                 )
-            
+
             extension = filters.get("extension")
 
             if extension:
@@ -494,10 +457,8 @@ class QdrantService:
                         ),
                     )
                 )
-            
-            filename = filters.get(
-                "filename"
-            )
+
+            filename = filters.get("filename")
 
             if filename:
 
@@ -509,10 +470,8 @@ class QdrantService:
                         ),
                     )
                 )
-            
-            title = filters.get(
-                "title"
-            )
+
+            title = filters.get("title")
 
             if title:
 
@@ -524,7 +483,7 @@ class QdrantService:
                         ),
                     )
                 )
-                
+
             drive_file_id = filters.get("drive_file_id")
 
             if drive_file_id:
@@ -537,10 +496,8 @@ class QdrantService:
                         ),
                     )
                 )
-                
-            sql_database_id = filters.get(
-                "sql_database_id"
-            )
+
+            sql_database_id = filters.get("sql_database_id")
 
             if sql_database_id:
 
@@ -553,10 +510,7 @@ class QdrantService:
                     )
                 )
 
-
-            report_id = filters.get(
-                "report_id"
-            )
+            report_id = filters.get("report_id")
 
             if report_id:
 
@@ -568,7 +522,7 @@ class QdrantService:
                         ),
                     )
                 )
-                
+
         if filters:
 
             logger.info(
@@ -576,11 +530,7 @@ class QdrantService:
                 filters,
             )
 
-        query_filter = (
-            Filter(must=must_conditions)
-            if must_conditions
-            else None
-        )
+        query_filter = Filter(must=must_conditions) if must_conditions else None
 
         logger.debug(
             "Searching collection '%s' | limit=%d threshold=%.2f",
@@ -588,18 +538,18 @@ class QdrantService:
             limit,
             threshold,
         )
-        
+
         started = time.perf_counter()
-        
+
         logger.info(
             "Vector search completed in %.2f ms",
             (time.perf_counter() - started) * 1000,
         )
-        
+
         if hasattr(self.client, "query_points"):
             try:
                 print("Using query_points()")
-                
+
                 print("\n========== SEARCH FILTER ==========")
                 print(filters)
                 print("===================================\n")
@@ -610,7 +560,7 @@ class QdrantService:
                     query_filter=query_filter,
                     limit=limit,
                 ).points
-                
+
                 print("\n========== SEARCH RESULTS ==========")
                 print("Results :", len(results))
 
@@ -627,7 +577,7 @@ class QdrantService:
                 ).count
 
                 print("Total Points:", count)
-                
+
                 print("\n========== QDRANT ==========")
                 print("Collection :", self.collection_name)
                 print("Total Points :", count)
@@ -669,12 +619,8 @@ class QdrantService:
 
             print("Total Points:", count)
 
-        results = [
-            item
-            for item in results
-            if item.score >= threshold
-        ]
-        
+        results = [item for item in results if item.score >= threshold]
+
         logger.debug(
             "Retrieved %d vectors.",
             len(results),
@@ -688,59 +634,45 @@ class QdrantService:
             response.append(
                 {
                     "vector_score": float(item.score),
-
                     "document_id": payload.get(DOCUMENT_ID),
                     "repository_id": payload.get(REPOSITORY_ID),
                     "drive_file_id": payload.get(DRIVE_FILE_ID),
-
                     "chunk_id": payload.get("chunk_id"),
                     "chunk_index": payload.get("chunk_index"),
-
                     "title": payload.get("title"),
                     "filename": payload.get("filename"),
-
                     "page_number": payload.get("page_number"),
-
                     "uploaded_by": payload.get(UPLOADED_BY),
                     "workspace_id": payload.get(WORKSPACE_ID),
-
                     "knowledge_type": payload.get(
                         KNOWLEDGE_TYPE,
                         "document",
                     ),
-
                     "file_type": payload.get(FILE_TYPE),
                     "extension": payload.get(EXTENSION),
-
                     "token_count": payload.get("token_count"),
                     "character_count": payload.get("character_count"),
-
                     "text": payload.get("text"),
-
                     "ocr_text": payload.get("ocr_text"),
                     "image_summary": payload.get("image_summary"),
                     "caption": payload.get("caption"),
                     "objects": payload.get("objects", []),
-
                     "processing_status": payload.get(
                         "processing_status",
                     ),
-
                     "embedding_model": payload.get(
                         "embedding_model",
                     ),
-
                     "schema_version": payload.get(
                         "schema_version",
                     ),
-
                     "score": float(item.score),
                     "reranker_score": payload.get(
                         "reranker_score",
                     ),
                 }
             )
-        
+
         knowledge_stats: dict[str, int] = {}
 
         for item in response:
@@ -778,7 +710,7 @@ class QdrantService:
             "Deleting vectors for document %d",
             document_id,
         )
-        
+
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=Filter(
@@ -804,8 +736,6 @@ class QdrantService:
             self.collection_name,
         )
 
-        self.client.delete_collection(
-            self.collection_name
-        )
+        self.client.delete_collection(self.collection_name)
 
         QdrantService._collection_initialized = False
