@@ -207,51 +207,132 @@ class RepositoryIndexService:
         print("================================\n")
 
         return {
+            # =====================================================
+            # Repository
+            # =====================================================
+
             "source_type": "repository",
 
             "repository_id": str(
-                chunk.repository_id
+                chunk.repository_id,
             ),
 
-            "chunk_id": str(chunk.id),
+            "chunk_id": str(
+                chunk.id,
+            ),
+
             "chunk_index": chunk_index,
+
             "chunk_type": chunk.chunk_type,
 
+            # =====================================================
+            # File
+            # =====================================================
+
             "file_path": chunk.file_path,
-            "filename": Path(chunk.file_path).name,
+
+            "filename": Path(
+                chunk.file_path,
+            ).name,
+
             "extension": Path(
-                chunk.file_path
+                chunk.file_path,
             ).suffix.lower(),
 
             "language": chunk.language,
 
+            # =====================================================
+            # Search
+            # =====================================================
+
             "title": chunk.title,
 
             "text": chunk.content,
+
             "content_length": len(
-                chunk.content
+                chunk.content,
             ),
+
+            # =====================================================
+            # Metadata
+            # =====================================================
 
             "metadata": metadata,
 
             "module_name": metadata.get(
-                "module_name"
+                "module_name",
             ),
 
             "class_name": metadata.get(
-                "class_name"
+                "class_name",
             ),
 
             "function_name": metadata.get(
-                "function_name"
+                "function_name",
             ),
 
             "api_path": metadata.get(
-                "api_path"
+                "api_path",
             ),
 
             "http_method": metadata.get(
-                "http_method"
+                "http_method",
+            ),
+
+            "framework": metadata.get(
+                "framework",
+            ),
+
+            "parser": metadata.get(
+                "parser",
+            ),
+
+            "decorators": metadata.get(
+                "decorators",
+            ),
+
+            "base_classes": metadata.get(
+                "base_classes",
+            ),
+
+            "methods": metadata.get(
+                "methods",
+            ),
+
+            "attributes": metadata.get(
+                "attributes",
+            ),
+
+            "arguments": metadata.get(
+                "arguments",
+            ),
+
+            "return_type": metadata.get(
+                "return_type",
+            ),
+
+            "is_async": metadata.get(
+                "is_async",
+            ),
+
+            "is_method": metadata.get(
+                "is_method",
+            ),
+
+            "imports": metadata.get(
+                "imports",
+            ),
+
+            "classes": metadata.get(
+                "classes",
+            ),
+
+            "functions": metadata.get(
+                "functions",
+            ),
+
+            "apis": metadata.get(
+                "apis",
             ),
         }
 

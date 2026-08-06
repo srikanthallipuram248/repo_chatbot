@@ -117,7 +117,18 @@ class CodeChunkBuilder:
                 [
                     f"Module: {module.module_name}",
                     f"Language: {language}",
+                    f"File: {file_path}",
+
+                    f"Imports: {', '.join(i.module for i in module.imports)}",
+
+                    f"Classes: {', '.join(c.name for c in module.classes)}",
+
+                    f"Functions: {', '.join(f.name for f in module.functions)}",
+
+                    f"APIs: {', '.join(api.method + ' ' + api.path for api in module.apis)}",
+
                     module.docstring,
+
                     module.source_code,
                 ],
             )
@@ -131,10 +142,48 @@ class CodeChunkBuilder:
             chunk_type="module",
             title=f"Module: {module.module_name}",
             content=content,
-            metadata={
-                "module_name": module.module_name,
-                "type": "module",
-            },
+            metadata=self._merge_metadata(
+                {
+                    "type": "module",
+
+                    "module_name": module.module_name,
+
+                    "language": language,
+
+                    "file_name": Path(file_path).name,
+
+                    "file_extension": Path(file_path).suffix.lower(),
+
+                    "parser": module.metadata.get(
+                        "parser",
+                    ),
+
+                    "framework": module.metadata.get(
+                        "framework",
+                    ),
+
+                    "imports": [
+                        imported.module
+                        for imported in module.imports
+                    ],
+
+                    "classes": [
+                        cls.name
+                        for cls in module.classes
+                    ],
+
+                    "functions": [
+                        function.name
+                        for function in module.functions
+                    ],
+
+                    "apis": [
+                        api.path
+                        for api in module.apis
+                    ],
+                },
+                module.metadata,
+            ),
         )
 
     # =====================================================
@@ -158,8 +207,21 @@ class CodeChunkBuilder:
                     None,
                     [
                         f"Class: {cls.name}",
+
+                        f"Language: {language}",
+
+                        f"Module: {Path(file_path).stem}",
+
                         f"Bases: {', '.join(cls.base_classes)}",
+
+                        f"Methods: {', '.join(cls.methods)}",
+
+                        f"Attributes: {', '.join(cls.attributes)}",
+
+                        f"Decorators: {', '.join(cls.decorators)}",
+
                         cls.docstring,
+
                         cls.source_code,
                     ],
                 )
@@ -174,11 +236,28 @@ class CodeChunkBuilder:
                     chunk_type="class",
                     title=f"Class: {cls.name}",
                     content=content,
-                    metadata={
-                        "module_name": Path(file_path).stem,
-                        "class_name": cls.name,
-                        "line": cls.line,
-                    },
+                    metadata=self._merge_metadata(
+                        {
+                            "type": "class",
+
+                            "module_name": Path(file_path).stem,
+
+                            "class_name": cls.name,
+
+                            "line": cls.line,
+
+                            "language": language,
+
+                            "base_classes": cls.base_classes,
+
+                            "decorators": cls.decorators,
+
+                            "methods": cls.methods,
+
+                            "attributes": cls.attributes,
+                        },
+                        cls.metadata,
+                    ),
                 )
             )
 
@@ -205,8 +284,23 @@ class CodeChunkBuilder:
                     None,
                     [
                         f"Function: {function.name}",
+
+                        f"Language: {language}",
+
+                        f"Module: {Path(file_path).stem}",
+
                         f"Arguments: {', '.join(function.arguments)}",
+
+                        f"Return Type: {function.return_type}",
+
+                        f"Async: {function.is_async}",
+
+                        f"Method: {function.is_method}",
+
+                        f"Decorators: {', '.join(function.decorators)}",
+
                         function.docstring,
+
                         function.source_code,
                     ],
                 )
@@ -221,12 +315,30 @@ class CodeChunkBuilder:
                     chunk_type="function",
                     title=f"Function: {function.name}",
                     content=content,
-                    metadata={
-                        "module_name": Path(file_path).stem,
-                        "function_name": function.name,
-                        "line": function.line,
-                        "arguments": function.arguments,
-                    },
+                    metadata=self._merge_metadata(
+                        {
+                            "type": "function",
+
+                            "module_name": Path(file_path).stem,
+
+                            "function_name": function.name,
+
+                            "line": function.line,
+
+                            "language": language,
+
+                            "arguments": function.arguments,
+
+                            "return_type": function.return_type,
+
+                            "is_async": function.is_async,
+
+                            "is_method": function.is_method,
+
+                            "decorators": function.decorators,
+                        },
+                        function.metadata,
+                    ),
                 )
             )
 
@@ -253,7 +365,13 @@ class CodeChunkBuilder:
                     None,
                     [
                         f"API: {api.method} {api.path}",
+
                         f"Handler: {api.function_name}",
+
+                        f"Language: {language}",
+
+                        f"Framework: {api.metadata.get('framework', '')}",
+
                         api.source_code,
                     ],
                 )
@@ -268,17 +386,51 @@ class CodeChunkBuilder:
                     chunk_type="api",
                     title=f"API: {api.method} {api.path}",
                     content=content,
-                    metadata={
-                        "module_name": Path(file_path).stem,
-                        "api_path": api.path,
-                        "http_method": api.method,
-                        "function_name": api.function_name,
-                        "line": api.line,
-                    },
+                    metadata=self._merge_metadata(
+                        {
+                            "type": "api",
+
+                            "module_name": Path(file_path).stem,
+
+                            "api_path": api.path,
+
+                            "http_method": api.method,
+
+                            "function_name": api.function_name,
+
+                            "line": api.line,
+
+                            "language": language,
+                        },
+                        api.metadata,
+                    ),
                 )
             )
 
         return chunks
+
+
+
+
+    # =====================================================
+    # Metadata
+    # =====================================================
+
+    @staticmethod
+    def _merge_metadata(
+        *items: dict | None,
+    ) -> dict:
+
+        metadata: dict = {}
+
+        for item in items:
+
+            if not item:
+                continue
+
+            metadata.update(item)
+
+        return metadata
 
     # =====================================================
     # Language Detection

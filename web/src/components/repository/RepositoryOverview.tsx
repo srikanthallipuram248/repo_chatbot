@@ -2,13 +2,11 @@ import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
 
 import type {
-  RepositoryAnalysisData,
-} from "@/types/repository";
+  RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
 
 import RepositoryArchitecture from "./RepositoryArchitecture";
 import RepositoryHeader from "./RepositoryHeader";
-import RepositoryQuickActions from "./RepositoryQuickActions";
-import RepositoryRecentFiles from "./RepositoryRecentFiles";
 import RepositoryStats from "./RepositoryStats";
 
 import DirectoryCard from "./cards/DirectoryCard";
@@ -16,7 +14,7 @@ import HealthCard from "./cards/HealthCard";
 import LanguageDistributionCard from "./cards/LanguageDistributionCard";
 
 interface RepositoryOverviewProps {
-  repository: RepositoryAnalysisData;
+  repository: RepositoryDashboardResponse;
 }
 
 export default function RepositoryOverview({
@@ -29,7 +27,7 @@ export default function RepositoryOverview({
       />
 
       <RepositoryStats
-        stats={repository.stats}
+        statistics={repository.statistics}
       />
 
       <Grid
@@ -71,25 +69,13 @@ export default function RepositoryOverview({
             />
 
             <DirectoryCard
-              directories={
-                repository.directories
-              }
+                architecture={
+                    repository.architecture
+                }
             />
           </Stack>
         </Grid>
       </Grid>
-
-      <RepositoryRecentFiles
-        files={
-          repository.recentFiles
-        }
-      />
-
-      <RepositoryQuickActions
-        actions={
-          repository.quickActions
-        }
-      />
     </Stack>
   );
 }

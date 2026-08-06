@@ -11,6 +11,10 @@ from src.modules.repositories.repositories.repository_repository import (
     RepositoryRepository,
 )
 
+from src.modules.repositories.schemas.repository_file_response import (
+    RepositoryFileResponse,
+)
+
 logger = get_logger(__name__)
 
 
@@ -44,7 +48,8 @@ class RepositoryFileService:
         self,
         repository_id: UUID,
         path: str,
-    ) -> dict[str, Any]:
+    ) -> RepositoryFileResponse:
+
         """
         Return repository file content.
         """
@@ -83,7 +88,7 @@ class RepositoryFileService:
             normalized_path,
         )
 
-        content, encoding = self._read_file(
+        content, _ = self._read_file(
             file_path,
         )
 
@@ -92,19 +97,15 @@ class RepositoryFileService:
             file_path.stat().st_size,
         )
 
-        return {
-            "path": normalized_path,
-            "filename": file_path.name,
-            "extension": file_path.suffix,
-            "language": self._detect_language(
-                file_path.suffix,
+        return RepositoryFileResponse(
+            repository_id=repository_id,
+            path=normalized_path,
+            language=self._detect_language(
+                file_path,
             ),
-            "encoding": encoding,
-            "exists": True,
-            "readonly": False,
-            "size": file_path.stat().st_size,
-            "content": content,
-        }
+            extension=file_path.suffix,
+            content=content,
+        )
     
     def _resolve_file_path(
         self,
@@ -210,7 +211,7 @@ class RepositoryFileService:
         """
         Detect programming language.
         """
-
+        
         mapping = {
             ".py": "Python",
             ".ts": "TypeScript",
@@ -233,6 +234,7 @@ class RepositoryFileService:
             ".sql": "SQL",
             ".sh": "Shell",
             ".dockerfile": "Docker",
+            ".php": "PHP",
         }
 
         return mapping.get(

@@ -160,6 +160,7 @@ export interface RepositoryDirectoryResponse {
 }
 
 export interface RepositoryFileResponse {
+  repository_id: string;
   path: string;
   filename: string;
   language: string;
@@ -242,6 +243,55 @@ export interface RepositorySymbolsResponse {
 }
 
 
+export interface RepositoryAIRequest {
+  action:
+    | "explain_file"
+    | "explain_function"
+    | "explain_class"
+    | "review_code"
+    | "generate_docs"
+    | "generate_tests"
+    | "refactor_code"
+    | "search";
+
+  file_path?: string;
+
+  function_name?: string;
+
+  class_name?: string;
+
+  query?: string;
+
+  top_k?: number;
+}
+
+export interface RepositoryAIResponse {
+  answer: string;
+}
+
+export interface RepositorySearchResponse {
+  query: string;
+
+  context: string;
+
+  sources: unknown[];
+
+  results: unknown[];
+
+  statistics: {
+    retrieved: number;
+    reranked: number;
+    sources: number;
+    average_score: number;
+    elapsed_ms: number;
+  };
+}
+
+export interface RepositorySummary {
+  id: string;
+  name: string;
+  status: string;
+}
 
 class RepositoryApi {
 
@@ -387,7 +437,7 @@ class RepositoryApi {
   async searchRepositorySemantic(
     repositoryId: string,
     query: string,
-  ): Promise<RepositoryTreeNode[]> {
+  ): Promise<RepositorySearchResponse> {
     const response = await apiClient.get(
       `/repositories/${repositoryId}/search`,
       {
@@ -397,7 +447,7 @@ class RepositoryApi {
       },
     );
 
-    return response.data.data ?? [];
+    return response.data.data ?? response.data;
   }
 
 
@@ -435,6 +485,52 @@ class RepositoryApi {
   ): Promise<RepositoryDependencyGraphResponse> {
     const response = await apiClient.get(
       `/repositories/${repositoryId}/dependencies`,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Repository AI */
+  async repositoryAI(
+    repositoryId: string,
+    request: RepositoryAIRequest,
+  ): Promise<RepositoryAIResponse> {
+
+    const response = await apiClient.post(
+      `/repositories/${repositoryId}/ai`,
+      request,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Delete repo */
+
+  async deleteRepository(
+    repositoryId: string,
+  ): Promise<void> {
+
+    await apiClient.delete(
+      `/repositories/${repositoryId}`,
+    );
+  }
+
+  /* Repos list */
+  async getRepositories(): Promise<RepositorySummary[]> {
+
+    const response = await apiClient.get(
+      "/repositories",
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  async getRepository(
+    repositoryId: string,
+  ): Promise<RepositoryDashboardResponse> {
+
+    const response = await apiClient.get(
+        `/repositories/${repositoryId}`,
     );
 
     return response.data.data ?? response.data;

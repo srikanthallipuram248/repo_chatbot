@@ -115,7 +115,7 @@ export default function RepositorySymbolExplorer({
       <Paper
         elevation={0}
         sx={{
-          height: 500,
+          minHeight: 600,
           display: "flex",
           justifyContent: "center",
           alignItems: "center",
@@ -174,10 +174,7 @@ export default function RepositorySymbolExplorer({
 >
   <Chip
     color="primary"
-    label={`Repository: ${data.repository_id.slice(
-      0,
-      8,
-    )}...`}
+    label="Indexed Repository"
   />
 
   <Chip
@@ -219,7 +216,9 @@ export default function RepositorySymbolExplorer({
 ) : (
   <List disablePadding>
 
-  {data.symbols.map(
+  {data.symbols
+    .slice(0, 200)
+    .map(
   (
     symbol: RepositorySymbolResponse,
     index,
@@ -276,10 +275,13 @@ export default function RepositorySymbolExplorer({
         />
 
         <Chip
-          size="small"
-          color="primary"
-          variant="outlined"
-          label={symbol.type}
+            size="small"
+            label={symbol.type}
+            sx={{
+                bgcolor: `${getColor(symbol.type)}20`,
+                color: getColor(symbol.type),
+                fontWeight: 600,
+            }}
         />
 
         <ChevronRightRoundedIcon

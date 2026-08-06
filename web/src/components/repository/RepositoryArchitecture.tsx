@@ -11,11 +11,11 @@ import {
 } from "@mui/material";
 
 import type {
-  ArchitectureNode,
-} from "@/types/repository";
+  RepositoryArchitecture,
+} from "@/api/repositoryApi";
 
 interface RepositoryArchitectureProps {
-  architecture?: ArchitectureNode[];
+  architecture: RepositoryArchitecture;
 }
 
 const folderColors = [
@@ -34,13 +34,16 @@ const getFolderColor = (
 ) => folderColors[index % folderColors.length];
 
 export default function RepositoryArchitecture({
-  architecture = [],
+  architecture,
 }: RepositoryArchitectureProps) {
-  const totalDirectories =
-    architecture.length;
-
   const displayedDirectories =
-    architecture.slice(0, 8);
+    architecture.top_level_directories.slice(
+      0,
+      8,
+    );
+
+  const totalDirectories =
+    architecture.total_directories;
 
   const hasDirectories =
     displayedDirectories.length > 0;
@@ -104,7 +107,7 @@ export default function RepositoryArchitecture({
 
                 return (
                   <Box
-                    key={directory.id}
+                    key={directory}
                     sx={{
                       p: 2,
                       borderRadius: 3,
@@ -156,14 +159,14 @@ export default function RepositoryArchitecture({
                           <Typography
                             fontWeight={600}
                           >
-                            {directory.name}
+                            {directory}
                           </Typography>
 
                           <Typography
                             variant="caption"
                             color="text.secondary"
                           >
-                            {directory.type}
+                            Depth {architecture.directory_depth}
                           </Typography>
                         </Box>
                       </Stack>
@@ -199,10 +202,35 @@ export default function RepositoryArchitecture({
               icon={
                 <AccountTreeRoundedIcon />
               }
-              label={`${totalDirectories} Top Level Directories`}
+              label={`${architecture.top_level_directories.length} Top Level Directories`}
               color="success"
               variant="outlined"
             />
+
+            <Stack
+              direction="row"
+              spacing={1}
+              mt={2}
+              flexWrap="wrap"
+            >
+              <Chip
+                label={`Depth: ${architecture.directory_depth}`}
+                color="primary"
+                variant="outlined"
+              />
+
+              <Chip
+                label={`Leaf: ${architecture.leaf_directories}`}
+                color="success"
+                variant="outlined"
+              />
+
+              <Chip
+                label={architecture.architecture}
+                color="secondary"
+                variant="outlined"
+              />
+            </Stack>
 
             {totalDirectories > 8 && (
               <Typography

@@ -1,10 +1,8 @@
 import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import PublicIcon from "@mui/icons-material/Public";
-import SourceRoundedIcon from "@mui/icons-material/SourceRounded";
 import AccountTreeRoundedIcon from "@mui/icons-material/AccountTreeRounded";
 import CodeRoundedIcon from "@mui/icons-material/CodeRounded";
 import UpdateRoundedIcon from "@mui/icons-material/UpdateRounded";
+import SourceRoundedIcon from "@mui/icons-material/SourceRounded";
 
 import {
   Avatar,
@@ -17,10 +15,12 @@ import {
   Typography,
 } from "@mui/material";
 
-import type { RepositoryInfo } from "@/types/repository";
+import type {
+  RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
 
 interface RepositoryHeaderProps {
-  repository: RepositoryInfo;
+  repository: RepositoryDashboardResponse["repository"];
   onOpenRepository?: () => void;
 }
 
@@ -132,16 +132,8 @@ export default function RepositoryHeader({
 
               <Chip
                 size="small"
-                label={
-                  repository.isPrivate
-                    ? "Private"
-                    : "Public"
-                }
-                color={
-                  repository.isPrivate
-                    ? "warning"
-                    : "success"
-                }
+                label={repository.status}
+                color="primary"
               />
 
               <Chip
@@ -155,15 +147,33 @@ export default function RepositoryHeader({
               />
             </Stack>
 
-            <Typography
-              mt={1}
-              color="text.secondary"
+            <Stack
+              direction="row"
+              spacing={1}
+              mt={1} 
+              alignItems="center"
             >
-              {repository.description ||
-                "No description available"}
-            </Typography>
+              <SourceRoundedIcon
+                fontSize="small"
+                color="action"
+              />
+
+              <Typography color="text.secondary">
+                {repository.source}
+              </Typography>
+            </Stack>
 
             <Divider sx={{ my: 2 }} />
+
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{
+                fontFamily: "monospace",
+              }}
+            >
+              ID: {repository.id}
+            </Typography>
 
             <Stack
               direction="row"
@@ -181,42 +191,16 @@ export default function RepositoryHeader({
 
               <Chip
                 icon={<CodeRoundedIcon />}
-                label={
-                  repository.language ||
-                  "Unknown Language"
-                }
+                label="Repository"
                 variant="outlined"
               />
-
-              {repository.owner && (
-                <Chip
-                  icon={<SourceRoundedIcon />}
-                  label={repository.owner}
-                  variant="outlined"
-                />
-              )}
 
               <Chip
                 icon={<UpdateRoundedIcon />}
-                label={
-                  repository.updatedAt || "Unknown"
-                }
+                label={repository.status}
                 variant="outlined"
               />
             </Stack>
-
-            {repository.commit && (
-              <Typography
-                mt={2}
-                variant="body2"
-                color="text.secondary"
-                sx={{
-                  fontFamily: "monospace",
-                }}
-              >
-                Commit: {repository.commit}
-              </Typography>
-            )}
           </Box>
         </Stack>
 

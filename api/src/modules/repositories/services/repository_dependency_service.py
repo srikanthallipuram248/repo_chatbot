@@ -18,6 +18,14 @@ from src.modules.repositories.repositories.repository_repository import (
     RepositoryRepository,
 )
 
+from src.modules.repositories.schemas.repository_dependency_response import (
+    RepositoryDependencyGraphResponse,
+    DependencyNode,
+    DependencyEdge,
+    DependencyStatistics,
+)
+
+
 
 logger = get_logger(__name__)
 
@@ -47,10 +55,11 @@ class RepositoryDependencyService:
             RepositoryFileRepository(db)
         )
 
+    
     def analyze(
         self,
         repository_id: UUID,
-    ) -> dict[str, Any]:
+    ) -> RepositoryDependencyGraphResponse:
         """
         Analyze repository dependencies.
         """
@@ -89,16 +98,11 @@ class RepositoryDependencyService:
         for file in files:
 
             nodes.append(
-                {
-                    "id": file.path.replace(
-                        "\\",
-                        "/",
-                    ),
-                    "name": Path(
-                        file.path,
-                    ).name,
-                    "type": "file",
-                }
+                DependencyNode(
+                    id=file.path.replace("\\", "/"),
+                    name=Path(file.path).name,
+                    type="file",
+                )
             )
 
             edges.extend(
@@ -114,15 +118,15 @@ class RepositoryDependencyService:
             len(edges),
         )
 
-        return {
-            "repository_id": repository_id,
-            "nodes": nodes,
-            "edges": edges,
-            "statistics": self._build_statistics(
-                nodes,
-                edges,
+        return RepositoryDependencyGraphResponse(
+            repository_id=repository_id,
+            nodes=nodes,
+            edges=edges,
+            statistics=DependencyStatistics(
+                nodes=len(nodes),
+                edges=len(edges),
             ),
-        }
+        )
     
     def _extract_dependencies(
         self,
@@ -184,15 +188,12 @@ class RepositoryDependencyService:
                 continue
 
             edges.append(
-                {
-                    "source": file.path.replace(
-                        "\\",
-                        "/",
-                    ),
-                    "target": dependency,
-                    "type": "import",
-                    "line": line_number,
-                }
+                DependencyEdge(
+                    source=file.path.replace("\\", "/"),
+                    target=dependency,
+                    type="import",
+                    line=line_number,
+                )
             )
 
         return edges
@@ -213,6 +214,9 @@ class RepositoryDependencyService:
             return self._parse_python_import(
                 line,
             )
+
+        if extension == ".php":
+            return self._parse_php_import(line)
 
         if extension in {
             ".ts",
@@ -237,6 +241,23 @@ class RepositoryDependencyService:
         return self._parse_generic_import(
             line,
         )
+
+    def _parse_php_import(
+        self,
+        line: str,
+    ) -> str | None:
+
+        line = line.strip()
+
+        match = re.match(
+            r"^use\s+([A-Za-z0-9_\\\\]+)",
+            line,
+        )
+
+        if match:
+            return match.group(1)
+
+        return None
     
     
     def _parse_python_import(
@@ -340,7 +361,12 @@ class RepositoryDependencyService:
         Java import parser.
         """
 
-        return None
+        match = re.match(
+            r"^import\s+([A-Za-z0-9_.]+);",
+            line.strip(),
+        )
+
+        return match.group(1) if match else None
 
 
     def _parse_go_import(
@@ -351,7 +377,12 @@ class RepositoryDependencyService:
         Go import parser.
         """
 
-        return None
+        match = re.search(
+            r'"([^"]+)"',
+            line,
+        )
+
+        return match.group(1) if match else None
 
 
     def _parse_generic_import(

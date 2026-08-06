@@ -118,12 +118,23 @@ class RepositoryProcessingService:
 
             print("Local path saved")
 
-            print("========== STEP 3 ==========")
+            logger.info("STEP 3 - Repository analysis started.")
+
+            self.repository_repository.update_status(
+                repository.id,
+                RepositoryStatus.SCANNING,
+            )
 
             analysis_result = self.analysis_service.analyze(
                 repository.id,
                 local_path,
             )
+
+            print("\n========== AFTER ANALYSIS ==========")
+
+            print("analysis_result type:", type(analysis_result))
+
+            print("analysis_result keys:", analysis_result.keys())
 
             print("Analysis completed")
 
@@ -134,6 +145,8 @@ class RepositoryProcessingService:
             )
 
             parsed_modules = analysis_result["parsed_modules"]
+
+            print("Parsed modules:", len(parsed_modules))
 
             logger.info(
                 "Repository analysis completed. Parsed modules=%d",
@@ -149,20 +162,28 @@ class RepositoryProcessingService:
 
             for parsed_module in parsed_modules:
 
+                print("----------------------------------")
+                print("Module:", parsed_module.file_path)
+
                 chunks = self.chunk_builder.build(
                     repository_id=repository.id,
                     file_path=parsed_module.file_path,
                     parsed_module=parsed_module,
                 )
 
+                print("Chunks:", len(chunks))
+
+                print("Chunks created:", len(chunks))
+
+
                 if not chunks:
                     continue
 
-                total_chunks += len(chunks)
-
-                self.index_service.index_chunks(
+                indexed = self.index_service.index_chunks(
                     chunks,
                 )
+
+                total_chunks += indexed
 
             logger.info(
                 "Indexed %d chunks.",
@@ -172,6 +193,18 @@ class RepositoryProcessingService:
             self.repository_repository.update_status(
                 repository.id,
                 RepositoryStatus.COMPLETED,
+            )
+
+            logger.info(
+                (
+                    "Repository Summary | "
+                    "repository=%s "
+                    "modules=%d "
+                    "indexed_chunks=%d"
+                ),
+                repository.id,
+                len(parsed_modules),
+                total_chunks,
             )
 
             logger.info(

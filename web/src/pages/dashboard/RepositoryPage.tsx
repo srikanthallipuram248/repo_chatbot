@@ -24,9 +24,7 @@ export default function RepositoryPage() {
   return (
     <Container
       maxWidth="xl"
-      sx={{
-        py: 4,
-      }}
+      sx={{ py: 4 }}
     >
       <RepositoryAnalysis
         repositoryId={repositoryId}

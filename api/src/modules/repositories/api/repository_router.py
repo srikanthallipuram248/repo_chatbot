@@ -72,6 +72,10 @@ from src.modules.repositories.services.repository_dependency_service import (
     RepositoryDependencyService,
 )
 
+from src.modules.repositories.services.repository_dashboard_service import (
+    RepositoryDashboardService,
+)
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
@@ -226,6 +230,23 @@ def create_repository(
         )
 
     return repository
+
+# repository get by ID
+
+@router.get(
+    "/{repository_id}/dashboard",
+    summary="Repository dashboard",
+)
+def repository_dashboard(
+    repository_id: UUID,
+    db: Session = Depends(get_db),
+):
+    service = RepositoryDashboardService(db)
+
+    return service.get_dashboard(
+        repository_id,
+    )
+
 
 
 # ==========================================================

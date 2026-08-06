@@ -6,8 +6,18 @@ from src.core.logging import get_logger
 from src.modules.repositories.parser.base_parser import (
     BaseParser,
 )
+from src.modules.repositories.parser.javascript.javascript_parser import (
+    JavaScriptParser,
+)
 from src.modules.repositories.parser.python.python_parser import (
     PythonParser,
+)
+from src.modules.repositories.parser.typescript.typescript_parser import (
+    TypeScriptParser,
+)
+
+from src.modules.repositories.parser.php.php_parser import (
+    PHPParser,
 )
 
 logger = get_logger(__name__)
@@ -28,10 +38,24 @@ class ParserFactory:
 
     _INITIALIZED = False
 
+    # -----------------------------------------------------
+    # Singleton Parser Instances
+    # -----------------------------------------------------
+
+    PYTHON_PARSER = PythonParser()
+
+    JAVASCRIPT_PARSER = JavaScriptParser()
+
+    TYPESCRIPT_PARSER = TypeScriptParser()
+
+    # -----------------------------------------------------
+    # Initialize
+    # -----------------------------------------------------
+
     @classmethod
     def initialize(cls) -> None:
         """
-        Register built-in parsers.
+        Register all supported language parsers.
 
         Safe to call multiple times.
         """
@@ -40,7 +64,7 @@ class ParserFactory:
             return
 
         logger.info(
-            "Initializing repository parsers."
+            "Initializing repository parsers...",
         )
 
         # -----------------------------------------
@@ -48,7 +72,7 @@ class ParserFactory:
         # -----------------------------------------
 
         cls.register(
-            parser=PythonParser(),
+            parser=cls.PYTHON_PARSER,
             extensions={
                 ".py",
                 ".pyi",
@@ -56,28 +80,54 @@ class ParserFactory:
         )
 
         # -----------------------------------------
-        # Future languages
+        # JavaScript
         # -----------------------------------------
 
-        # cls.register(
-        #     TypeScriptParser(),
-        #     {".ts", ".tsx"},
-        # )
+        cls.register(
+            parser=cls.JAVASCRIPT_PARSER,
+            extensions={
+                ".js",
+                ".jsx",
+                ".mjs",
+                ".cjs",
+            },
+        )
 
-        # cls.register(
-        #     JavaParser(),
-        #     {".java"},
-        # )
+        # -----------------------------------------
+        # TypeScript
+        # -----------------------------------------
 
-        # cls.register(
-        #     GoParser(),
-        #     {".go"},
-        # )
+        cls.register(
+            parser=cls.TYPESCRIPT_PARSER,
+            extensions={
+                ".ts",
+                ".tsx",
+            },
+        )
 
-        # cls.register(
-        #     CSharpParser(),
-        #     {".cs"},
-        # )
+        # -----------------------------------------
+        # PHP
+        # -----------------------------------------
+
+        cls.register(
+            parser=PHPParser(),
+            extensions={
+                ".php",
+            },
+        )
+
+
+        # -----------------------------------------
+        # Future Languages
+        # -----------------------------------------
+        #
+        # JavaParser
+        # GoParser
+        # CSharpParser
+        # PhpParser
+        # KotlinParser
+        # RustParser
+        #
 
         cls._INITIALIZED = True
 
@@ -86,20 +136,31 @@ class ParserFactory:
             len(cls._PARSERS),
         )
 
+        logger.info(
+            "Supported extensions: %s",
+            ", ".join(cls.supported_extensions()),
+        )
+
+    # -----------------------------------------------------
+    # Get Parser
+    # -----------------------------------------------------
+
     @classmethod
     def get_parser(
         cls,
         file_path: Path,
     ) -> BaseParser | None:
         """
-        Return parser for a file.
+        Resolve parser by file extension.
         """
 
         cls.initialize()
 
         extension = file_path.suffix.lower()
 
-        parser = cls._PARSERS.get(extension)
+        parser = cls._PARSERS.get(
+            extension,
+        )
 
         if parser is None:
 
@@ -109,6 +170,10 @@ class ParserFactory:
             )
 
         return parser
+
+    # -----------------------------------------------------
+    # Register Parser
+    # -----------------------------------------------------
 
     @classmethod
     def register(
@@ -132,21 +197,31 @@ class ParserFactory:
                     extension,
                 )
 
-            cls._PARSERS[extension] = parser
+            cls._PARSERS[
+                extension
+            ] = parser
+
+    # -----------------------------------------------------
+    # Supported Extensions
+    # -----------------------------------------------------
 
     @classmethod
     def supported_extensions(
         cls,
     ) -> list[str]:
         """
-        Return supported file extensions.
+        Return all supported extensions.
         """
 
         cls.initialize()
 
         return sorted(
-            cls._PARSERS.keys()
+            cls._PARSERS.keys(),
         )
+
+    # -----------------------------------------------------
+    # Reset Registry
+    # -----------------------------------------------------
 
     @classmethod
     def clear(
@@ -155,8 +230,9 @@ class ParserFactory:
         """
         Clear parser registry.
 
-        Mainly used for testing.
+        Mainly used in tests.
         """
 
         cls._PARSERS.clear()
+
         cls._INITIALIZED = False

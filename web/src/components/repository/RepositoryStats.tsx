@@ -16,11 +16,11 @@ import ApiOutlinedIcon from "@mui/icons-material/ApiOutlined";
 import BugReportOutlinedIcon from "@mui/icons-material/BugReportOutlined";
 
 import type {
-  RepositoryStats as RepositoryStatsType,
-} from "@/types/repository";
+  RepositoryStatistics,
+} from "@/api/repositoryApi";
 
 interface RepositoryStatsProps {
-  stats?: RepositoryStatsType;
+  statistics: RepositoryStatistics;
 }
 
 interface StatCardProps {
@@ -116,24 +116,33 @@ const formatNumber = (value: number) =>
   new Intl.NumberFormat().format(value);
 
 export default function RepositoryStats({
-  stats,
+  statistics,
 }: RepositoryStatsProps) {
-  const safeStats: RepositoryStatsType = {
-    files: stats?.files ?? 0,
-    directories: stats?.directories ?? 0,
-    linesOfCode: stats?.linesOfCode ?? 0,
-    functions: stats?.functions ?? 0,
-    classes: stats?.classes ?? 0,
-    apis: stats?.apis ?? 0,
-    tests: stats?.tests ?? 0,
-
-    controllers: stats?.controllers ?? 0,
-    services: stats?.services ?? 0,
-    models: stats?.models ?? 0,
-    routes: stats?.routes ?? 0,
-    middlewares: stats?.middlewares ?? 0,
-    components: stats?.components ?? 0,
-    views: stats?.views ?? 0,
+  const safeStats: RepositoryStatistics = {
+    files: statistics?.files ?? 0,
+    directories: statistics?.directories ?? 0,
+    lines_of_code: statistics?.lines_of_code ?? 0,
+    classes: statistics?.classes ?? 0,
+    functions: statistics?.functions ?? 0,
+    apis: statistics?.apis ?? 0,
+    test_files: statistics?.test_files ?? 0,
+    source_files: statistics?.source_files ?? 0,
+    config_files: statistics?.config_files ?? 0,
+    documentation_files: statistics?.documentation_files ?? 0,
+    empty_files: statistics?.empty_files ?? 0,
+    total_size_bytes: statistics?.total_size_bytes ?? 0,
+    average_file_size_bytes:
+      statistics?.average_file_size_bytes ?? 0,
+    average_lines_per_file:
+      statistics?.average_lines_per_file ?? 0,
+    largest_file:
+      statistics?.largest_file ?? null,
+    largest_file_size_bytes:
+      statistics?.largest_file_size_bytes ?? 0,
+    primary_language:
+      statistics?.primary_language ?? null,
+    languages:
+      statistics?.languages ?? {},
   };
 
   const cards = [
@@ -153,7 +162,7 @@ export default function RepositoryStats({
     },
     {
       title: "Lines",
-      value: formatNumber(safeStats.linesOfCode),
+      value: formatNumber(safeStats.lines_of_code),
       icon: <StorageOutlinedIcon fontSize="small" />,
       color: "#2E7D32",
       bgColor: "#E8F5E9",
@@ -181,45 +190,10 @@ export default function RepositoryStats({
     },
     {
       title: "Tests",
-      value: formatNumber(safeStats.tests),
+      value: formatNumber(safeStats.test_files),
       icon: <BugReportOutlinedIcon fontSize="small" />,
       color: "#5E35B1",
       bgColor: "#EDE7F6",
-    },
-    {
-      title: "Controllers",
-      value: formatNumber(safeStats.controllers),
-      icon: <ApiOutlinedIcon fontSize="small" />,
-      color: "#00897B",
-      bgColor: "#E0F2F1",
-    },
-    {
-      title: "Services",
-      value: formatNumber(safeStats.services),
-      icon: <StorageOutlinedIcon fontSize="small" />,
-      color: "#3949AB",
-      bgColor: "#E8EAF6",
-    },
-    {
-      title: "Models",
-      value: formatNumber(safeStats.models),
-      icon: <ClassOutlinedIcon fontSize="small" />,
-      color: "#6D4C41",
-      bgColor: "#EFEBE9",
-    },
-    {
-      title: "Routes",
-      value: formatNumber(safeStats.routes),
-      icon: <FunctionsOutlinedIcon fontSize="small" />,
-      color: "#039BE5",
-      bgColor: "#E1F5FE",
-    },
-    {
-      title: "Components",
-      value: formatNumber(safeStats.components),
-      icon: <DescriptionOutlinedIcon fontSize="small" />,
-      color: "#8E24AA",
-      bgColor: "#F3E5F5",
     },
   ];
 

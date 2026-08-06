@@ -14,9 +14,7 @@ import type {
   RepositoryFileResponse,
 } from "@/api/repositoryApi";
 
-import type {
-  RepositoryBreadcrumbItem,
-} from "@/types/repository";
+import type { RepositoryBreadcrumbItem } from "@/types/repository";
 
 import RepositoryBreadcrumb from "./RepositoryBreadcrumb";
 import RepositoryFileViewer from "./RepositoryFileViewer";
@@ -30,29 +28,20 @@ interface RepositoryExplorerProps {
 export default function RepositoryExplorer({
   repositoryId,
 }: RepositoryExplorerProps) {
-  const [tree, setTree] = useState<
-    RepositoryTreeNode[]
-  >([]);
+  const [tree, setTree] = useState<RepositoryTreeNode[]>([]);
 
   const [selectedFile, setSelectedFile] =
-    useState<RepositoryFileResponse | null>(
-      null,
-    );
+    useState<RepositoryFileResponse | null>(null);
 
-  const [selectedPath, setSelectedPath] =
-    useState("");
+  const [selectedPath, setSelectedPath] = useState("");
 
-  const [search, setSearch] =
-    useState("");
+  const [search, setSearch] = useState("");
 
-  const [loadingTree, setLoadingTree] =
-    useState(true);
+  const [loadingTree, setLoadingTree] = useState(true);
 
-  const [loadingFile, setLoadingFile] =
-    useState(false);
+  const [loadingFile, setLoadingFile] = useState(false);
 
-  const [error, setError] =
-    useState("");
+  const [error, setError] = useState("");
 
   // -----------------------------------------------------
   // Load Repository Tree
@@ -69,19 +58,42 @@ export default function RepositoryExplorer({
       setError("");
 
       setSelectedFile(null);
-
       setSelectedPath("");
+      setSearch("");
 
-      const response =
-        await repositoryApi.getRepositoryTree(
-          repositoryId,
-        );
+      const response = await repositoryApi.getRepositoryTree(repositoryId);
 
       setTree(response.tree);
-    } catch {
-      setError(
-        "Unable to load repository tree.",
-      );
+
+      const findFirstFile = (
+        nodes: RepositoryTreeNode[],
+      ): RepositoryTreeNode | null => {
+        for (const node of nodes) {
+          if (node.type === "file") {
+            return node;
+          }
+
+          if (node.children?.length) {
+            const file = findFirstFile(node.children);
+
+            if (file) {
+              return file;
+            }
+          }
+        }
+
+        return null;
+      };
+
+      const firstFile = findFirstFile(response.tree);
+
+      if (firstFile) {
+        void loadFile(firstFile);
+      }
+    } catch (error) {
+      console.error(error);
+
+      setError("Unable to load repository tree.");
     } finally {
       setLoadingTree(false);
     }
@@ -91,9 +103,7 @@ export default function RepositoryExplorer({
   // Load File
   // -----------------------------------------------------
 
-  const loadFile = async (
-    node: RepositoryTreeNode,
-  ) => {
+  const loadFile = async (node: RepositoryTreeNode) => {
     if (node.type !== "file") {
       return;
     }
@@ -103,16 +113,17 @@ export default function RepositoryExplorer({
 
       setError("");
 
-      const response =
-        await repositoryApi.getRepositoryFile(
-          repositoryId,
-          node.path,
-        );
+      const response = await repositoryApi.getRepositoryFile(
+        repositoryId,
+        node.path,
+      );
 
       setSelectedFile(response);
 
       setSelectedPath(node.path);
-    } catch {
+    } catch (error) {
+      console.error(error);
+
       setError("Unable to load file.");
     } finally {
       setLoadingFile(false);
@@ -123,84 +134,58 @@ export default function RepositoryExplorer({
   // Breadcrumb
   // -----------------------------------------------------
 
-  const breadcrumb =
-    useMemo<
-      RepositoryBreadcrumbItem[]
-    >(() => {
-      if (!selectedPath) {
-        return [];
-      }
+  const breadcrumb = useMemo<RepositoryBreadcrumbItem[]>(() => {
+    if (!selectedPath) {
+      return [];
+    }
 
-      const parts =
-        selectedPath.split("/");
+    const parts = selectedPath.split("/");
 
-      let current = "";
+    let current = "";
 
-      return parts.map((part) => {
-        current = current
-          ? `${current}/${part}`
-          : part;
+    return parts.map((part) => {
+      current = current ? `${current}/${part}` : part;
 
-        return {
-          name: part,
-          path: current,
-        };
-      });
-    }, [selectedPath]);
+      return {
+        name: part,
+        path: current,
+      };
+    });
+  }, [selectedPath]);
 
   // -----------------------------------------------------
   // Search Filter
   // -----------------------------------------------------
 
-  const filteredTree =
-    useMemo(() => {
-      if (!search.trim()) {
-        return tree;
-      }
+  const filteredTree = useMemo(() => {
+    if (!search.trim()) {
+      return tree;
+    }
 
-      const keyword =
-        search.toLowerCase();
+    const keyword = search.toLowerCase();
 
-      const filterNodes = (
-        nodes: RepositoryTreeNode[],
-      ): RepositoryTreeNode[] =>
-        nodes
-          .map((node) => {
-            if (
-              node.type === "directory"
-            ) {
-              const children =
-                filterNodes(
-                  node.children ?? [],
-                );
+    const filterNodes = (nodes: RepositoryTreeNode[]): RepositoryTreeNode[] =>
+      nodes
+        .map((node) => {
+          if (node.type === "directory") {
+            const children = filterNodes(node.children ?? []);
 
-              if (
-                children.length ||
-                node.name
-                  .toLowerCase()
-                  .includes(keyword)
-              ) {
-                return {
-                  ...node,
-                  children,
-                };
-              }
-
-              return null;
+            if (children.length || node.name.toLowerCase().includes(keyword)) {
+              return {
+                ...node,
+                children,
+              };
             }
 
-            return node.name
-              .toLowerCase()
-              .includes(keyword)
-              ? node
-              : null;
-          })
-          .filter(
-            Boolean,
-          ) as RepositoryTreeNode[];
+            return null;
+          }
 
-      return filterNodes(tree);
-    }, [tree, search]);
+          return node.name.toLowerCase().includes(keyword) ? node : null;
+        })
+        .filter(Boolean) as RepositoryTreeNode[];
+
+    return filterNodes(tree);
+  }, [tree, search]);
 
   // -----------------------------------------------------
 
@@ -222,28 +207,16 @@ export default function RepositoryExplorer({
   }
 
   if (error) {
-    return (
-      <Alert severity="error">
-        {error}
-      </Alert>
-    );
+    return <Alert severity="error">{error}</Alert>;
   }
 
   return (
     <Stack spacing={2}>
-      <RepositorySearch
-        value={search}
-        onChange={setSearch}
-      />
+      <RepositorySearch value={search} onChange={setSearch} />
 
-      <RepositoryBreadcrumb
-        items={breadcrumb}
-      />
+      <RepositoryBreadcrumb items={breadcrumb} />
 
-      <Grid
-        container
-        spacing={2}
-      >
+      <Grid container spacing={2}>
         <Grid
           size={{
             xs: 12,
@@ -258,12 +231,8 @@ export default function RepositoryExplorer({
           >
             <RepositoryTree
               nodes={filteredTree}
-              selectedPath={
-                selectedPath
-              }
-              onSelectFile={
-                loadFile
-              }
+              selectedPath={selectedPath}
+              onSelectFile={loadFile}
             />
           </Box>
         </Grid>
@@ -280,14 +249,7 @@ export default function RepositoryExplorer({
               height: 700,
             }}
           >
-            <RepositoryFileViewer
-              file={
-                selectedFile
-              }
-              loading={
-                loadingFile
-              }
-            />
+            <RepositoryFileViewer file={selectedFile} loading={loadingFile} />
           </Box>
         </Grid>
       </Grid>

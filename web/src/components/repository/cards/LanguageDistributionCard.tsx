@@ -10,11 +10,11 @@ import Typography from "@mui/material/Typography";
 import CodeRoundedIcon from "@mui/icons-material/CodeRounded";
 
 import type {
-  LanguageDistribution,
-} from "@/types/repository";
+  RepositoryLanguages,
+} from "@/api/repositoryApi";
 
 interface LanguageDistributionCardProps {
-  languages?: LanguageDistribution[];
+  languages: RepositoryLanguages;
 }
 
 const languageColors: Record<string, string> = {
@@ -46,11 +46,11 @@ const getLanguageColor = (
 
 const LanguageDistributionCard = memo(
   function LanguageDistributionCard({
-    languages = [],
+    languages,
   }: LanguageDistributionCardProps) {
     const sortedLanguages = useMemo(
-  () =>
-    [...languages]
+      () =>
+        [...languages.languages]
       .sort(
         (a, b) =>
           (b.percentage ?? 0) -
@@ -94,11 +94,25 @@ return (
         </Typography>
       </Stack>
 
-      <Chip
-        size="small"
-        label={`${sortedLanguages.length} Languages`}
-        variant="outlined"
-      />
+      <Stack
+        direction="row"
+        spacing={1}
+      >
+        <Chip
+          size="small"
+          label={`${languages.total_languages} Languages`}
+          variant="outlined"
+        />
+
+        <Chip
+          size="small"
+          color="primary"
+          label={
+            languages.primary_language ??
+            "Unknown"
+          }
+        />
+      </Stack>
     </Stack>
 
     {sortedLanguages.length === 0 ? (
@@ -220,6 +234,39 @@ return (
         )}
       </Stack>
     )}
+
+    <Box
+      mt={3}
+      pt={2}
+      sx={{
+        borderTop: "1px solid #EEF2F6",
+      }}
+    >
+      <Stack
+        direction="row"
+        spacing={1}
+        flexWrap="wrap"
+        useFlexGap
+      >
+        <Chip
+          label={`Known: ${languages.known_languages}`}
+          variant="outlined"
+        />
+
+        <Chip
+          label={`Unknown: ${languages.unknown_files}`}
+          variant="outlined"
+        />
+
+        {languages.secondary_language && (
+          <Chip
+            label={`Secondary: ${languages.secondary_language}`}
+            color="secondary"
+            variant="outlined"
+          />
+        )}
+      </Stack>
+    </Box>
   </Paper>
 );
 },

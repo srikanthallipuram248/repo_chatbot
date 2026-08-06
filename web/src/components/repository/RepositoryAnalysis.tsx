@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
+  Alert,
   Box,
   CircularProgress,
   Paper,
@@ -11,8 +12,8 @@ import {
 import repositoryApi from "@/api/repositoryApi";
 
 import type {
-  RepositoryAnalysisData,
-} from "@/types/repository";
+  RepositoryDashboardResponse,
+} from "@/api/repositoryApi";
 
 import RepositoryOverview from "./RepositoryOverview";
 import RepositoryExplorer from "./explorer/RepositoryExplorer";
@@ -35,20 +36,61 @@ export default function RepositoryAnalysis({
   repositoryId,
 }: RepositoryAnalysisProps) {
 
-  // ✅ Hooks go here
   const [repository, setRepository] =
-    useState<RepositoryAnalysisData | null>(null);
+    useState<RepositoryDashboardResponse | null>(
+      null,
+    );
 
   const [loading, setLoading] =
     useState(true);
 
+  const [error, setError] =
+    useState("");
+
   const [tab, setTab] =
     useState<RepositoryTab>("overview");
 
+  const loadRepository = useCallback(
+    async () => {
+
+      try {
+
+        setLoading(true);
+
+        setError("");
+
+        const dashboard =
+          await repositoryApi.getRepositoryDashboard(
+            repositoryId,
+          );
+
+        setRepository(
+          dashboard,
+        );
+
+      } catch (err) {
+
+        console.error(err);
+
+        setError(
+          "Unable to load repository dashboard.",
+        );
+
+      } finally {
+
+        setLoading(false);
+
+      }
+
+    },
+    [repositoryId],
+  );
+
   useEffect(() => {
-    // Keep your existing loadRepository()
-    // code here
-  }, [repositoryId]);
+
+    loadRepository();
+
+  }, [loadRepository]);
 
   if (loading) {
     return (
@@ -56,6 +98,7 @@ export default function RepositoryAnalysis({
         sx={{
           display: "flex",
           justifyContent: "center",
+          alignItems: "center",
           py: 8,
         }}
       >
@@ -64,11 +107,22 @@ export default function RepositoryAnalysis({
     );
   }
 
-  if (!repository) {
-    return null;
+  if (error) {
+    return (
+      <Alert severity="error">
+        {error}
+      </Alert>
+    );
   }
 
-  // ✅ Return goes here
+  if (!repository) {
+    return (
+      <Alert severity="warning">
+        Repository not found.
+      </Alert>
+    );
+  }
+
   return (
     <Box
       sx={{

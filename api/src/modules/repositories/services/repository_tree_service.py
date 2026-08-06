@@ -13,6 +13,10 @@ from src.modules.repositories.models.repository_file_model import (
     RepositoryFileModel,
 )
 
+from src.modules.repositories.schemas.repository_tree_response import (
+    RepositoryTreeResponse,
+)
+
 logger = get_logger(__name__)
 
 
@@ -40,7 +44,7 @@ class RepositoryTreeService:
     def build_tree(
         self,
         repository_id: UUID,
-    ) -> dict[str, Any]:
+    ) -> RepositoryTreeResponse:
         """
         Build repository directory tree.
 
@@ -94,12 +98,12 @@ class RepositoryTreeService:
             root["children"],
         )
 
-        return {
-            "repository_id": repository_id,
-            "tree": root["children"],
-            "total_files": len(files),
-            "total_directories": directory_count,
-        }
+        return RepositoryTreeResponse(
+            repository_id=repository_id,
+            tree=root["children"],
+            total_files=len(files),
+            total_directories=directory_count,
+        )
     
     
     
@@ -125,12 +129,12 @@ class RepositoryTreeService:
         Return an empty repository tree.
         """
 
-        return {
-            "repository_id": repository_id,
-            "tree": [],
-            "total_files": 0,
-            "total_directories": 0,
-        }
+        RepositoryTreeResponse(
+            repository_id=repository_id,
+            tree=[],
+            total_files=0,
+            total_directories=0,
+        )
     
     
     @staticmethod

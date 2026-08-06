@@ -117,6 +117,26 @@ from src.modules.repositories.api.repository_dashboard_router import (
     router as repository_dashboard_router,
 )
 
+# ===========================
+# Repistory symbol router
+# =========================
+from src.modules.repositories.api.repository_symbol_router import (
+    router as repository_symbol_router,
+)
+
+from src.modules.repositories.api.repository_tree_router import (
+    router as repository_tree_router,
+)
+
+from src.modules.repositories.api.repository_search_router import (
+    router as repository_search_router,
+)
+
+from src.modules.repositories.api.repository_dependency_router import (
+    router as repository_dependency_router,
+)
+
+
 from src.modules.repositories.models.repository_model import (
     RepositoryModel,
 )
@@ -128,6 +148,8 @@ from src.modules.repositories.models.repository_file_model import (
 from src.modules.repositories.models.repository_analysis_model import (
     RepositoryAnalysisModel,
 )
+
+
 
 
 
@@ -264,6 +286,26 @@ def register_routers(app: FastAPI) -> None:
     app.include_router(
         database_router,
         prefix=API_PREFIX
+    )
+
+    app.include_router(
+        repository_symbol_router,
+        prefix=API_PREFIX,
+    )
+
+    app.include_router(
+        repository_tree_router,
+        prefix=API_PREFIX,
+    )
+
+    app.include_router(
+        repository_search_router,
+        prefix=API_PREFIX,
+    )
+
+    app.include_router(
+        repository_dependency_router,
+        prefix=API_PREFIX,
     )
 
 

@@ -19,11 +19,11 @@ import {
 } from "@mui/material";
 
 import type {
-  HealthMetrics,
-} from "@/types/repository";
+  RepositoryHealth,
+} from "@/api/repositoryApi";
 
 interface HealthCardProps {
-  health?: HealthMetrics;
+  health: RepositoryHealth;
 }
 
 interface HealthMetricProps {
@@ -158,92 +158,44 @@ const HealthMetric = memo(
 export default function HealthCard({
   health,
 }: HealthCardProps) {
-  const safeHealth: HealthMetrics = {
-    overallScore:
-      health?.overallScore ?? 0,
-
-    security:
-      health?.security ?? 0,
-
-    codeQuality:
-      health?.codeQuality ?? 0,
-
-    testCoverage:
-      health?.testCoverage ?? 0,
-
-    maintainability:
-      health?.maintainability ?? 0,
-
-    hasReadme:
-      health?.hasReadme ?? false,
-
-    hasLicense:
-      health?.hasLicense ?? false,
-
-    hasCi:
-      health?.hasCi ?? false,
-
-    hasDocker:
-      health?.hasDocker ?? false,
-
-    hasGitignore:
-      health?.hasGitignore ?? false,
-
-    binaryFiles:
-      health?.binaryFiles ?? 0,
-
-    averageFileSize:
-      health?.averageFileSize ?? 0,
-
-    largestFileSize:
-      health?.largestFileSize ?? 0,
-  };
+  const safeHealth = health;
 
   const status = getHealthStatus(
-    safeHealth.overallScore,
+    safeHealth.health_score,
   );
 
   const metrics = useMemo(
     () => [
       {
-        label: "Security",
-        value: safeHealth.security,
+        label: "Source Files",
+        value: Math.min(safeHealth.source_files, 100),
         color: "#22C55E",
         icon: (
-          <SecurityOutlinedIcon
-            fontSize="small"
-          />
+          <VerifiedOutlinedIcon fontSize="small" />
         ),
       },
       {
-        label: "Code Quality",
-        value: safeHealth.codeQuality,
+        label: "Source Files",
+        value: Math.min(safeHealth.source_files, 100),
         color: "#3B82F6",
         icon: (
-          <VerifiedOutlinedIcon
-            fontSize="small"
-          />
+          <SpeedOutlinedIcon fontSize="small" />
         ),
       },
       {
-        label: "Test Coverage",
-        value: safeHealth.testCoverage,
-        color: "#F59E0B",
-        icon: (
-          <BugReportOutlinedIcon
-            fontSize="small"
-          />
-        ),
-      },
-      {
-        label: "Maintainability",
-        value:
-          safeHealth.maintainability,
+        label: "Source Files",
+        value: Math.min(safeHealth.source_files, 100),
         color: "#8B5CF6",
         icon: (
-          <SpeedOutlinedIcon
-            fontSize="small"
-          />
+          <SecurityOutlinedIcon fontSize="small" />
+        ),
+      },
+      {
+        label: "Source Files",
+        value: Math.min(safeHealth.source_files, 100),
+        color: "#F59E0B",
+        icon: (
+          <BugReportOutlinedIcon fontSize="small" />
         ),
       },
     ],
@@ -253,24 +205,15 @@ export default function HealthCard({
   const checks = [
     {
       label: "README",
-      value: safeHealth.hasReadme,
+      value: safeHealth.has_readme,
     },
     {
       label: "License",
-      value: safeHealth.hasLicense,
+      value: safeHealth.has_license,
     },
     {
       label: "CI/CD",
-      value: safeHealth.hasCi,
-    },
-    {
-      label: "Docker",
-      value: safeHealth.hasDocker,
-    },
-    {
-      label: ".gitignore",
-      value:
-        safeHealth.hasGitignore,
+      value: safeHealth.has_ci,
     },
   ];
 
@@ -339,7 +282,7 @@ export default function HealthCard({
             lineHeight: 1,
           }}
         >
-          {safeHealth.overallScore}
+          {safeHealth.health_score.toFixed(1)}
         </Typography>
 
         <Typography
@@ -407,6 +350,34 @@ export default function HealthCard({
               }
             />
           ))}
+        </Stack>
+
+        <Stack
+          direction="row"
+          spacing={1}
+          mt={2}
+          flexWrap="wrap"
+          useFlexGap
+        >
+          <Chip
+            label={`Docs: ${safeHealth.documentation_files}`}
+            variant="outlined"
+          />
+
+          <Chip
+            label={`Large Files: ${safeHealth.large_files}`}
+            variant="outlined"
+          />
+
+          <Chip
+            label={`Empty Files: ${safeHealth.empty_files}`}
+            variant="outlined"
+          />
+
+          <Chip
+            label={`Hidden Files: ${safeHealth.hidden_files}`}
+            variant="outlined"
+          />
         </Stack>
 
         <Typography

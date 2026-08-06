@@ -14,13 +14,21 @@ class GitHubConnector(BaseRepositoryConnector):
         repository_id: str,
     ) -> str:
 
+        print("\n========== GITHUB CONNECTOR ==========")
+        print("Repository ID :", repository_id)
+        print("Source URL    :", source)
+
         repo_path = (
             Path("storage")
             / "repositories"
             / str(repository_id)
         )
 
+        print("Repository Path :", repo_path)
+
         if repo_path.exists():
+            print("Repository already exists.")
+            print("======================================\n")
             return str(repo_path)
 
         repo_path.parent.mkdir(
@@ -28,8 +36,10 @@ class GitHubConnector(BaseRepositoryConnector):
             exist_ok=True,
         )
 
+        print("Starting git clone...")
+
         try:
-            subprocess.run(
+            result = subprocess.run(
                 [
                     "git",
                     "clone",
@@ -43,9 +53,20 @@ class GitHubConnector(BaseRepositoryConnector):
                 text=True,
             )
 
+            print("Git Clone Successful")
+            print(result.stdout)
+
         except subprocess.CalledProcessError as ex:
+
+            print("Git Clone Failed")
+            print(ex.stdout)
+            print(ex.stderr)
+
             raise RuntimeError(
                 f"Failed to clone GitHub repository: {ex.stderr}"
             ) from ex
+
+        print("Repository cloned to:", repo_path)
+        print("======================================\n")
 
         return str(repo_path)

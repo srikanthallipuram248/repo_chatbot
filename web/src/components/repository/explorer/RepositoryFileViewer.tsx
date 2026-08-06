@@ -150,7 +150,11 @@ export default function RepositoryFileViewer({
             <Chip
               size="small"
               variant="outlined"
-              label={`${(file.size / 1024).toFixed(1)} KB`}
+              label={
+                  file.size > 1024
+                      ? `${(file.size / 1024).toFixed(1)} KB`
+                      : `${file.size} B`
+              }
             />
           </Stack>
         </Stack>
@@ -172,12 +176,13 @@ export default function RepositoryFileViewer({
             p: 3,
             color: "#E2E8F0",
             fontSize: 14,
-            fontFamily: "Consolas, Monaco, monospace",
-            whiteSpace: "pre",
+            fontFamily: "JetBrains Mono, Consolas, Monaco, monospace",
+            whiteSpace: "pre-wrap",
+            wordBreak: "break-word",
             lineHeight: 1.6,
           }}
         >
-          {file.content || "// Empty file"}
+          {file.content?.trim() || "// Empty file"}
         </Box>
       </Box>
     </Paper>

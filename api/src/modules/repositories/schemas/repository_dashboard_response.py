@@ -5,23 +5,26 @@ from uuid import UUID
 
 from pydantic import BaseModel
 from pydantic import ConfigDict
+from pydantic import Field
 
 from src.modules.repositories.enums.repository_status import (
     RepositoryStatus,
 )
 
 
+# --------------------------------------------------------
+# Repository
+# --------------------------------------------------------
+
 class RepositoryInfoResponse(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     name: str
     branch: str | None = None
     status: RepositoryStatus
     source: str
-    url: str | None = None
+    url: str |None = None
 
 
 # --------------------------------------------------------
@@ -73,14 +76,22 @@ class LanguageItemResponse(BaseModel):
 
 
 class LanguagesResponse(BaseModel):
+
     total_languages: int = 0
+
     primary_language: str | None = None
+
     secondary_language: str | None = None
+
     has_multiple_languages: bool = False
+
     known_languages: int = 0
+
     unknown_files: int = 0
 
-    languages: list[LanguageItemResponse] = []
+    languages: list[LanguageItemResponse] = Field(
+        default_factory=list
+    )
 
 
 # --------------------------------------------------------
@@ -88,35 +99,42 @@ class LanguagesResponse(BaseModel):
 # --------------------------------------------------------
 
 class ArchitectureResponse(BaseModel):
-    architecture: str
 
-    total_directories: int
+    architecture: str = "Unknown"
 
-    top_level_directories: list[str]
+    total_directories: int = 0
 
-    directory_depth: int
+    top_level_directories: list[str] = Field(
+        default_factory=list
+    )
 
-    largest_directories: dict[str, int]
+    directory_depth: int = 0
 
-    leaf_directories: int
+    largest_directories: dict[str, int] = Field(
+        default_factory=dict
+    )
 
-    average_directory_depth: float
+    leaf_directories: int = 0
 
-    has_source_directory: bool
+    average_directory_depth: float = 0
 
-    has_test_directory: bool
+    has_source_directory: bool = False
 
-    has_documentation_directory: bool
+    has_test_directory: bool = False
 
-    has_configuration_directory: bool
+    has_documentation_directory: bool = False
 
-    monorepo: bool
+    has_configuration_directory: bool = False
 
-    layered_structure: bool
+    monorepo: bool = False
 
-    package_manager_directories: list[str]
+    layered_structure: bool = False
 
-    root_directories: int
+    package_manager_directories: list[str] = Field(
+        default_factory=list
+    )
+
+    root_directories: int = 0
 
 
 # --------------------------------------------------------
@@ -124,19 +142,48 @@ class ArchitectureResponse(BaseModel):
 # --------------------------------------------------------
 
 class HealthResponse(BaseModel):
-    health_score: int
-    documentation_files: int
-    documentation_coverage: float
-    todo_count: int
-    large_files: int
-    empty_files: int
-    source_files: int
-    documented_source_files: int
-    config_files: int
-    has_readme: bool
-    has_license: bool
-    has_ci: bool
-    hidden_files: int
+
+    health_score: int = 0
+
+    documentation_files: int = 0
+
+    documentation_coverage: float = 0
+
+    todo_count: int = 0
+
+    large_files: int = 0
+
+    empty_files: int = 0
+
+    source_files: int = 0
+
+    documented_source_files: int = 0
+
+    config_files: int = 0
+
+    has_readme: bool = False
+
+    has_license: bool = False
+
+    has_ci: bool = False
+
+    hidden_files: int = 0
+
+    # -----------------------------
+    # Missing fields used by service
+    # -----------------------------
+
+    binary_files: int = 0
+
+    average_file_size: float = 0
+
+    largest_file_size: int = 0
+
+    has_gitignore: bool = False
+
+    has_docker: bool = False
+
+    has_editorconfig: bool = False
 
 
 # --------------------------------------------------------
@@ -144,19 +191,24 @@ class HealthResponse(BaseModel):
 # --------------------------------------------------------
 
 class RecentFileResponse(BaseModel):
+
     path: str
+
     language: str
+
     last_modified: str
+
     size: int
 
 
 class FileSummaryResponse(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
+    model_config = ConfigDict(from_attributes=True)
 
-    count: int
-    recent_files: list[RecentFileResponse] = []
+    count: int = 0
+
+    recent_files: list[RecentFileResponse] = Field(
+        default_factory=list
+    )
 
 
 # --------------------------------------------------------
@@ -164,9 +216,7 @@ class FileSummaryResponse(BaseModel):
 # --------------------------------------------------------
 
 class RepositoryDashboardResponse(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
+    model_config = ConfigDict(from_attributes=True)
 
     repository: RepositoryInfoResponse
 
@@ -176,11 +226,15 @@ class RepositoryDashboardResponse(BaseModel):
 
     languages: LanguagesResponse
 
-    frameworks: dict[str, Any]
+    frameworks: dict[str, Any] = Field(
+        default_factory=dict
+    )
 
     architecture: ArchitectureResponse
 
-    dependencies: dict[str, Any]
+    dependencies: dict[str, Any] = Field(
+        default_factory=dict
+    )
 
     health: HealthResponse
 

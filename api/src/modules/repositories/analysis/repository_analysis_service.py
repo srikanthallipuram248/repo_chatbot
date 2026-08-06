@@ -101,6 +101,8 @@ class RepositoryAnalysisService:
             repository_path,
         )
 
+        print("Scanned files:", len(scanned_files))
+
         print("3. Starting parser")
 
         parsed_modules = self._parse_repository(
@@ -108,6 +110,7 @@ class RepositoryAnalysisService:
             root,
             scanned_files,
         )
+        print("Parsed modules:", len(parsed_modules))
 
         print("5. Running analysis pipeline")
 

@@ -54,9 +54,16 @@ class RepositoryDashboardService:
 
         started = time.perf_counter()
 
+        print("\n========== REPOSITORY DASHBOARD ==========")
+        print("Repository ID :", repository_id)
+        print("Loading Dashboard...")
+        print("==========================================\n")
+
         repository = self.repository_repository.get_by_id(
             repository_id,
         )
+
+        print("Repository :", repository.name if repository else "Not Found")
 
         if repository is None:
             logger.warning(
@@ -71,9 +78,16 @@ class RepositoryDashboardService:
             repository_id,
         )
 
+        print(
+            "Analysis Found :",
+            "Yes" if analysis else "No",
+        )
+
         files = self.file_repository.get_by_repository_id(
             repository_id,
         )
+
+        print("Repository Files :", len(files))
 
         analysis_data = (
             analysis.analysis
@@ -210,6 +224,15 @@ class RepositoryDashboardService:
             ),
         )
 
+        print("\n========== STATISTICS ==========")
+        print("Files       :", statistics.total_files)
+        print("Directories :", statistics.total_directories)
+        print("Classes     :", statistics.total_classes)
+        print("Functions   :", statistics.total_functions)
+        print("APIs        :", statistics.total_apis)
+        print("LOC         :", statistics.total_lines)
+        print("================================\n")
+
         language_items = [
             LanguageItemResponse(
                 language=item.get(
@@ -256,6 +279,16 @@ class RepositoryDashboardService:
             ),
             languages=language_items,
         )
+        print("\n========== LANGUAGES ==========")
+        print("Primary :", languages.primary_language)
+        print("Total   :", languages.total_languages)
+
+        for item in language_items:
+            print(
+                f"{item.language} -> {item.files} files ({item.percentage}%)"
+            )
+
+        print("================================\n")
 
         architecture = ArchitectureResponse(
             architecture=architecture_raw.get("architecture", "Unknown"),
@@ -313,6 +346,12 @@ class RepositoryDashboardService:
                 0,
             ),
         )
+
+        print("\n========== ARCHITECTURE ==========")
+        print("Architecture :", architecture.architecture)
+        print("Directories  :", architecture.total_directories)
+        print("Depth        :", architecture.directory_depth)
+        print("==================================\n")
 
         health = HealthResponse(
             health_score=health_raw.get(
@@ -393,6 +432,14 @@ class RepositoryDashboardService:
             ),
         )
 
+        print("\n========== HEALTH ==========")
+        print("Score        :", health.health_score)
+        print("README       :", health.has_readme)
+        print("Docker       :", health.has_docker)
+        print("Git Ignore   :", health.has_gitignore)
+        print("License      :", health.has_license)
+        print("================================\n")
+
         response = RepositoryDashboardResponse(
             repository=RepositoryInfoResponse(
                 id=repository.id,
@@ -447,5 +494,16 @@ class RepositoryDashboardService:
             (time.perf_counter() - started)
             * 1000,
         )
+
+        print("\n========== DASHBOARD SUMMARY ==========")
+        print("Repository :", repository.name)
+        print("Files      :", len(files))
+        print("Frameworks :", len(analysis_data.get("frameworks", {})))
+        print(
+            "Dependencies :",
+            len(analysis_data.get("dependencies", {}))
+        )
+        print("Dashboard Generated Successfully")
+        print("=======================================\n")
 
         return response
