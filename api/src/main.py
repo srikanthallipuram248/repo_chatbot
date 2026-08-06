@@ -56,14 +56,6 @@ from src.modules.ai_mode.api.ai_mode_router import (
 )
 
 # ==========================================================
-# Repositories
-# ==========================================================
-
-from src.modules.repositories.api.repository_router import (
-    router as repository_router,
-)
-
-# ==========================================================
 # Import models so SQLAlchemy registers them
 # ==========================================================
 
@@ -102,19 +94,41 @@ from src.modules.repositories.models.repository_file_model import (
     RepositoryFileModel,
 )
 
-#repository dashboard
+
+# ==========================================================
+# Database
+# ==========================================================
+from src.modules.databases.api.database_router import (
+    router as database_router,
+)
+
+# ==========================================================
+# Repositories
+# ==========================================================
+
+from src.modules.repositories.api.repository_router import (
+    router as repository_router,
+)
+# ==========================================================
+# Repository Dashboard
+# ==========================================================
+
 from src.modules.repositories.api.repository_dashboard_router import (
     router as repository_dashboard_router,
 )
 
-# Database connection 
-from src.modules.databases.api.database_router import (
-    router as database_router,
+from src.modules.repositories.models.repository_model import (
+    RepositoryModel,
 )
 
-from src.modules.databases.api.database_router import (
-    router as database_router,
+from src.modules.repositories.models.repository_file_model import (
+    RepositoryFileModel,
 )
+
+from src.modules.repositories.models.repository_analysis_model import (
+    RepositoryAnalysisModel,
+)
+
 
 
 
@@ -247,11 +261,6 @@ def register_routers(app: FastAPI) -> None:
         repository_dashboard_router,
         prefix=API_PREFIX,
     )
-    app.include_router(
-        database_router,
-        prefix=API_PREFIX
-    )
-
     app.include_router(
         database_router,
         prefix=API_PREFIX

@@ -257,7 +257,11 @@ class HybridSearchService:
 
             filename = (
                 item.get("filename")
-                or item.get("title")
+                or ""
+            ).lower()
+
+            title = (
+                item.get("title")
                 or ""
             ).lower()
 
@@ -274,24 +278,41 @@ class HybridSearchService:
             query_words = {
                 word.lower()
                 for word in query.split()
+                if word.strip()
             }
 
             filename_words = {
                 word
                 for word in filename.replace(".", "_").split("_")
+                if word
             }
 
-            matches = len(
+            title_words = {
+                word
+                for word in title.replace(".", "_").split("_")
+                if word
+            }
+
+            filename_matches = len(
                 query_words.intersection(filename_words)
             )
 
+            title_matches = len(
+                query_words.intersection(title_words)
+            )
+
             # -----------------------------------------
-            # Filename bonus
+            # Filename / Title bonus
             # -----------------------------------------
 
             hybrid_score += min(
-                matches * 0.15,
+                filename_matches * 0.15,
                 0.45,
+            )
+
+            hybrid_score += min(
+                title_matches * 0.10,
+                0.30,
             )
 
             # -----------------------------------------
@@ -300,23 +321,54 @@ class HybridSearchService:
 
             if knowledge_type == "image":
 
-                image_text = (
-                    item.get("image_summary")
-                    or item.get("ocr_text")
-                    or ""
+                searchable_text = " ".join(
+                    filter(
+                        None,
+                        [
+                            item.get("image_summary"),
+                            item.get("caption"),
+                            item.get("ocr_text"),
+                            item.get("text"),
+                        ],
+                    )
                 ).lower()
 
-                if any(
-                    word.lower() in image_text
-                    for word in query.split()
-                ):
-                    hybrid_score += 0.20
+                matched = sum(
+                    1
+                    for word in query_words
+                    if word in searchable_text
+                )
 
+                hybrid_score += min(
+                    matched * 0.05,
+                    0.25,
+                )
             # -----------------------------------------
-            # PDF bonus
+            # Repository bonus
             # -----------------------------------------
 
-            if extension == "pdf":
+            if knowledge_type == "repository":
+
+                hybrid_score += 0.05
+                
+            # -----------------------------------------
+            # Document bonus
+            # -----------------------------------------
+
+            if knowledge_type == "document":
+
+                hybrid_score += 0.02
+            
+            # -----------------------------------------
+            # Office document bonus
+            # -----------------------------------------
+
+            if extension in {
+                "pdf",
+                "docx",
+                "pptx",
+                "xlsx",
+            }:
                 hybrid_score += 0.02
 
             result = item.copy()

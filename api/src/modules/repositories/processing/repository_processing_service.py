@@ -78,6 +78,11 @@ class RepositoryProcessingService:
         repository: RepositoryModel,
     ) -> None:
 
+        print("\n")
+        print("RepositoryProcessingService.process() STARTED")
+        print(repository.id)
+        print("\n")
+    
         try:
 
             logger.info(
@@ -94,29 +99,38 @@ class RepositoryProcessingService:
                 RepositoryStatus.CLONING,
             )
 
+
+            print("========== STEP 1 ==========")
+
             local_path = connector.fetch(
                 repository.source_url,
                 repository.id,
             )
+
+            print("Connector returned:", local_path)
+
+            print("========== STEP 2 ==========")
 
             self.repository_repository.update_local_path(
                 repository.id,
                 local_path,
             )
 
-            logger.info(
-                "Repository cloned successfully: %s",
-                local_path,
-            )
+            print("Local path saved")
 
-            self.repository_repository.update_status(
-                repository.id,
-                RepositoryStatus.SCANNING,
-            )
+            print("========== STEP 3 ==========")
 
             analysis_result = self.analysis_service.analyze(
                 repository.id,
                 local_path,
+            )
+
+            print("Analysis completed")
+
+
+            self.repository_repository.update_status(
+                repository.id,
+                RepositoryStatus.SCANNING,
             )
 
             parsed_modules = analysis_result["parsed_modules"]

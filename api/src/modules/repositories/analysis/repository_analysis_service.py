@@ -88,11 +88,20 @@ class RepositoryAnalysisService:
         logger.info("=" * 80)
 
         root = Path(repository_path)
+        
+        print("\n========== ANALYSIS START ==========")
+        print("Repository:", repository_id)
+        print("Repository Path:", repository_path)
+        print("====================================\n")
+
+        print("1. Starting repository scan")
 
         scanned_files = self._scan_repository(
             repository_id,
             repository_path,
         )
+
+        print("3. Starting parser")
 
         parsed_modules = self._parse_repository(
             repository_id,
@@ -100,11 +109,15 @@ class RepositoryAnalysisService:
             scanned_files,
         )
 
+        print("5. Running analysis pipeline")
+
         analysis = self._run_analysis_pipeline(
             repository_path,
             scanned_files,
             parsed_modules,
         )
+
+        print("6. Analysis pipeline completed")
 
         summary_prompt = self.summary_generator.build_prompt(
             repository_name=root.name,
@@ -116,10 +129,14 @@ class RepositoryAnalysisService:
             health=analysis["health"],
         )
 
+        print("7. Saving analysis")
+
         self._save_analysis(
             repository_id,
             analysis,
         )
+
+        print("8. Analysis saved")
 
         logger.info("=" * 80)
         logger.info(

@@ -48,6 +48,30 @@ from src.ai.vectorstores.qdrant_service import (
     QdrantService,
 )
 
+from src.modules.repositories.services.repository_navigation_service import (
+    RepositoryNavigationService,
+)
+
+from src.modules.repositories.services.repository_tree_service import (
+    RepositoryTreeService,
+)
+
+from src.modules.repositories.services.repository_file_service import (
+    RepositoryFileService,
+)
+
+from src.modules.repositories.services.repository_symbol_service import (
+    RepositorySymbolService,
+)
+
+from src.modules.repositories.services.repository_architecture_service import (
+    RepositoryArchitectureService,
+)
+
+from src.modules.repositories.services.repository_dependency_service import (
+    RepositoryDependencyService,
+)
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
@@ -67,11 +91,11 @@ def process_repository(
     Background repository processing.
     Uses a fresh database session.
     """
-
-    logger.info("=" * 80)
-    logger.info("BACKGROUND TASK STARTED")
-    logger.info("Repository ID: %s", repository_id)
-    logger.info("=" * 80)
+    
+    print("\n========== PROCESS REPOSITORY ==========")
+    print("Repository ID :", repository_id)
+    print("Function Entered Successfully")
+    print("========================================\n")
 
     db = SessionLocal()
 
@@ -183,6 +207,12 @@ def create_repository(
         logger.info(
             "Scheduling background processing..."
         )
+        
+        print("\n========== CREATE REPOSITORY ==========")
+        print("Repository ID :", repository.id)
+        print("Repository Status :", repository.status)
+        print("Scheduling Background Task...")
+        print("=======================================\n")
 
         background_tasks.add_task(
             process_repository,
@@ -325,4 +355,111 @@ def delete_repository(
 
     return Response(
         status_code=status.HTTP_204_NO_CONTENT,
+    )
+
+
+@router.get(
+    "/{repository_id}/tree",
+    summary="Repository tree",
+)
+def get_repository_tree(
+    repository_id: UUID,
+    db: Session = Depends(get_db),
+):
+    service = RepositoryTreeService(db)
+
+    return service.build_tree(
+        repository_id,
+    )
+    
+
+@router.get(
+    "/{repository_id}/file",
+    summary="Repository file",
+)
+def get_repository_file(
+    repository_id: UUID,
+    path: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    service = RepositoryFileService(db)
+
+    return service.get_file(
+        repository_id,
+        path,
+    )
+    
+@router.get(
+    "/{repository_id}/directory",
+    summary="Repository directory",
+)
+def list_directory(
+    repository_id: UUID,
+    path: str = Query(""),
+    db: Session = Depends(get_db),
+):
+    service = RepositoryNavigationService(db)
+
+    return service.list_directory(
+        repository_id,
+        path,
+    )
+
+@router.get(
+    "/{repository_id}/files/search",
+    summary="Search repository files",
+)
+def search_repository_files(
+    repository_id: UUID,
+    query: str = Query(...),
+    db: Session = Depends(get_db),
+):
+    service = RepositoryNavigationService(db)
+
+    return service.search_files(
+        repository_id,
+        query,
+    )
+
+@router.get(
+    "/{repository_id}/symbols",
+    summary="Repository symbols",
+)
+def repository_symbols(
+    repository_id: UUID,
+    db: Session = Depends(get_db),
+):
+    service = RepositorySymbolService(db)
+
+    return service.analyze(
+        repository_id,
+    )
+
+
+@router.get(
+    "/{repository_id}/architecture",
+    summary="Repository architecture",
+)
+def repository_architecture(
+    repository_id: UUID,
+    db: Session = Depends(get_db),
+):
+    service = RepositoryArchitectureService(db)
+
+    return service.analyze(
+        repository_id,
+    )
+
+@router.get(
+    "/{repository_id}/dependencies",
+    summary="Repository dependencies",
+)
+def repository_dependencies(
+    repository_id: UUID,
+    db: Session = Depends(get_db),
+):
+    service = RepositoryDependencyService(db)
+
+    return service.analyze(
+        repository_id,
     )

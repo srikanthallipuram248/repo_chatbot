@@ -132,9 +132,14 @@ function getStatusIcon(
   }
 }
 
+type StatusColor =
+    | "primary"
+    | "success"
+    | "error";
+
 function getStatusColor(
-  status: string,
-) {
+    status: string,
+): StatusColor {
   switch (
     status.toLowerCase()
   ) {
@@ -282,9 +287,7 @@ export default function RepositoryAnalysisCard({
 
                   <Chip
                     size="small"
-                    color={
-                      statusColor as any
-                    }
+                    color={statusColor}
                     icon={getStatusIcon(
                       status,
                     )}
@@ -313,6 +316,7 @@ export default function RepositoryAnalysisCard({
             </Stack>
 
             <Button
+              disabled={!completed}
               variant="contained"
               startIcon={
                 <VisibilityRoundedIcon />
@@ -473,8 +477,12 @@ export default function RepositoryAnalysisCard({
                     lineHeight: 1.8,
                   }}
                 >
-                  {dashboard?.summary ??
-                    "Repository successfully indexed. You can explore the project architecture, APIs, database, authentication flow, folder structure, business logic, dependencies and implementation details using AI."}
+                completed
+                  ? (
+                      dashboard?.summary ??
+                      "Repository indexed successfully."
+                    )
+                  : "Repository is currently being analyzed. AI summary will appear after indexing completes."  
                 </Typography>
               </Box>
 
@@ -541,8 +549,7 @@ export default function RepositoryAnalysisCard({
                   variant="h4"
                   fontWeight={800}
                 >
-                  {dashboard?.statistics
-                    ?.total_files ?? 0}
+                  {dashboard?.statistics?.files ?? 0}
                 </Typography>
 
                 <Typography
@@ -587,9 +594,7 @@ export default function RepositoryAnalysisCard({
                   variant="h4"
                   fontWeight={800}
                 >
-                  {dashboard?.languages
-                    ?.languages
-                    ?.length ?? 0}
+                  {dashboard?.languages?.total_languages ?? 0}
                 </Typography>
 
                 <Typography
@@ -634,9 +639,7 @@ export default function RepositoryAnalysisCard({
                   variant="h4"
                   fontWeight={800}
                 >
-                  {dashboard?.architecture
-                    ?.top_level_directories
-                    ?.length ?? 0}
+                  {dashboard?.architecture?.total_directories ?? 0}
                 </Typography>
 
                 <Typography
@@ -896,7 +899,11 @@ export default function RepositoryAnalysisCard({
                 <Typography
                   fontWeight={700}
                 >
-                  Repository Ready
+                  {
+                  completed
+                      ? "Repository Ready"
+                      : "Repository Processing"
+                  }
                 </Typography>
 
                 <Typography
@@ -904,12 +911,9 @@ export default function RepositoryAnalysisCard({
                   color="text.secondary"
                   mt={0.5}
                 >
-                  Your repository has been successfully
-                  indexed. You can now explore
-                  architecture, APIs, database,
-                  authentication, dependencies,
-                  business logic, and implementation
-                  details using AI.
+                 completed
+                  ? "Your repository has been successfully indexed. You can now explore architecture, APIs, dependencies and AI insights."
+                  : "Repository indexing is currently running. This page will automatically become fully available after processing finishes."
                 </Typography>
               </Box>
             </Stack>

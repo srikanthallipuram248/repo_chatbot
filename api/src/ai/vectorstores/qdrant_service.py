@@ -48,7 +48,6 @@ class QdrantService:
     • Document deletion
     """
     
-    
 
     def __init__(self):
         
@@ -314,6 +313,23 @@ class QdrantService:
                 collection_name=self.collection_name,
                 points=points[start : start + batch_size],
             )
+            
+            print("\n========== UPSERT ==========")
+            print("Batch Size :", len(points[start : start + batch_size]))
+
+            sample = points[start].payload
+
+            print("Repository :", sample.get("repository_id"))
+            print("Knowledge  :", sample.get("knowledge_type"))
+            print("Filename   :", sample.get("filename"))
+
+            count = self.client.count(
+                collection_name=self.collection_name,
+                exact=True,
+            ).count
+
+            print("Total Qdrant Points :", count)
+            print("================================\n")
             
             count = self.client.count(
                 collection_name=self.collection_name,
@@ -583,6 +599,10 @@ class QdrantService:
         if hasattr(self.client, "query_points"):
             try:
                 print("Using query_points()")
+                
+                print("\n========== SEARCH FILTER ==========")
+                print(filters)
+                print("===================================\n")
 
                 results = self.client.query_points(
                     collection_name=self.collection_name,
@@ -590,6 +610,14 @@ class QdrantService:
                     query_filter=query_filter,
                     limit=limit,
                 ).points
+                
+                print("\n========== SEARCH RESULTS ==========")
+                print("Results :", len(results))
+
+                for item in results:
+                    print(item.payload)
+
+                print("====================================\n")
 
                 print("Raw Results:", len(results))
 

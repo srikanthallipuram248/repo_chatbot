@@ -82,6 +82,11 @@ class RepositoryIndexService:
             embeddings = self._generate_embeddings(
                 batch,
             )
+            
+            print("\n========== EMBEDDINGS ==========")
+            print("Batch Size :", len(batch))
+            print("Embeddings :", len(embeddings))
+            print("================================\n")
 
             if len(embeddings) != len(batch):
                 raise RuntimeError(
@@ -93,10 +98,23 @@ class RepositoryIndexService:
                 embeddings=embeddings,
                 chunk_offset=start,
             )
+            
+            print("\n========== POINTS ==========")
+            print("Points Built :", len(points))
+
+            if points:
+                print("Sample Payload:")
+                print(points[0]["payload"])
+
+            print("================================\n")
 
             total_indexed += self._upsert_points(
                 points,
             )
+            
+            print("\n========== INDEXING ==========")
+            print("Indexed So Far :", total_indexed)
+            print("================================\n")
 
         logger.info(
             (
@@ -180,6 +198,13 @@ class RepositoryIndexService:
             if isinstance(chunk.metadata, dict)
             else {}
         )
+        
+        print("\n========== PAYLOAD ==========")
+        print("Repository ID :", chunk.repository_id)
+        print("Chunk ID      :", chunk.id)
+        print("File          :", chunk.file_path)
+        print("Knowledge     : repository")
+        print("================================\n")
 
         return {
             "source_type": "repository",

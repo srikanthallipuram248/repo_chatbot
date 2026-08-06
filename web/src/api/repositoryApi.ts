@@ -128,7 +128,124 @@ export interface RepositoryDashboardResponse {
   };
 }
 
+
+/* ===========================================================
+   Repository Explorer
+=========================================================== */
+
+export interface RepositoryTreeNode {
+  id: string;
+  name: string;
+  path: string;
+  type: "file" | "directory";
+  extension?: string;
+  language?: string;
+  size?: number;
+  hasChildren?: boolean;
+  children?: RepositoryTreeNode[];
+}
+
+export interface RepositoryTreeResponse {
+  repository_id: string;
+
+  tree: RepositoryTreeNode[];
+
+  total_files: number;
+
+  total_directories: number;
+}
+
+export interface RepositoryDirectoryResponse {
+  children: RepositoryTreeNode[];
+}
+
+export interface RepositoryFileResponse {
+  path: string;
+  filename: string;
+  language: string;
+  extension: string;
+  size: number;
+  content: string;
+}
+
+export interface RepositorySymbolResponse {
+  name: string;
+  type: string;
+  file: string;
+  line: number;
+}
+
+export interface RepositoryDependencyResponse {
+  source: string;
+  target: string;
+  dependency_type?: string;
+}
+
+
+export interface RepositoryArchitectureResponse {
+  modules: Array<{
+    id: string;
+    name: string;
+    type: string;
+    path: string;
+    files: number;
+  }>;
+
+  directories: Array<{
+    name: string;
+    path: string;
+    files: number;
+  }>;
+
+  dependencies: Array<{
+    source: string;
+    target: string;
+    type: string;
+  }>;
+
+  statistics: {
+    total_files: number;
+    total_directories: number;
+    languages: Record<string, number>;
+    extensions: Record<string, number>;
+  };
+}
+
+export interface RepositoryDependencyGraphResponse {
+  repository_id: string;
+
+  nodes: Array<{
+    id: string;
+    name: string;
+    type: string;
+  }>;
+
+  edges: Array<{
+    source: string;
+    target: string;
+    type: string;
+    line?: number;
+  }>;
+
+  statistics: {
+    nodes: number;
+    edges: number;
+  };
+}
+
+export interface RepositorySymbolsResponse {
+  repository_id: string;
+
+  total_symbols: number;
+
+  symbols: RepositorySymbolResponse[];
+}
+
+
+
 class RepositoryApi {
+
+  /* Repository Create */
   async createRepository(
     request: CreateRepositoryRequest,
   ): Promise<CreateRepositoryResponse> {
@@ -160,6 +277,7 @@ class RepositoryApi {
     };
   }
 
+  /* Repository Status */
   async getRepositoryStatus(
     repositoryId: string,
   ): Promise<RepositoryStatusResponse> {
@@ -186,6 +304,7 @@ class RepositoryApi {
     };
   }
 
+  /* Repository Dashboard */
   async getRepositoryDashboard(
     repositoryId: string,
   ): Promise<RepositoryDashboardResponse> {
@@ -215,6 +334,127 @@ class RepositoryApi {
       files: data.files,
     };
   }
+
+
+  /* Repository Tree */
+  async getRepositoryTree(
+    repositoryId: string,
+  ): Promise<RepositoryTreeResponse> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/tree`,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+
+  /* Repository Directory */
+  async getRepositoryDirectory(
+    repositoryId: string,
+    path = "",
+  ): Promise<RepositoryTreeNode[]> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/directory`,
+      {
+        params: {
+          path,
+        },
+      },
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Get Repository Files */
+  async getRepositoryFile(
+    repositoryId: string,
+    path: string,
+  ): Promise<RepositoryFileResponse> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/file`,
+      {
+        params: {
+          path,
+        },
+      },
+    );
+
+    return response.data.data;
+  }
+
+
+  /* Search_Repository */
+  async searchRepositorySemantic(
+    repositoryId: string,
+    query: string,
+  ): Promise<RepositoryTreeNode[]> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/search`,
+      {
+        params: {
+          query,
+        },
+      },
+    );
+
+    return response.data.data ?? [];
+  }
+
+
+  /* Repository File Search */
+  async searchRepositoryFiles(
+    repositoryId: string,
+    query: string,
+  ): Promise<RepositoryTreeNode[]> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/files/search`,
+      {
+        params: {
+          query,
+        },
+      },
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Repository Architecture */
+  async getRepositoryArchitecture(
+    repositoryId: string,
+  ): Promise<RepositoryArchitectureResponse> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/architecture`,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Repository Dependencies */
+  async getRepositoryDependencies(
+    repositoryId: string,
+  ): Promise<RepositoryDependencyGraphResponse> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/dependencies`,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+  /* Repository symbols */
+  async getRepositorySymbols(
+    repositoryId: string,
+  ): Promise<RepositorySymbolsResponse> {
+    const response = await apiClient.get(
+      `/repositories/${repositoryId}/symbols`,
+    );
+
+    return response.data.data ?? response.data;
+  }
+
+
+
+
+
 }
 
 export default new RepositoryApi();

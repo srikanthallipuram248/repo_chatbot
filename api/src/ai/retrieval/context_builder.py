@@ -16,7 +16,7 @@ class ContextBuilder:
     - Build source metadata
     """
 
-    DEFAULT_MAX_CONTEXT_CHARS = 20_000
+    DEFAULT_MAX_CONTEXT_CHARS = 30_000
     MIN_CHUNK_LENGTH = 30
     MAX_CHUNK_SIZE = 4000
 
@@ -82,18 +82,27 @@ class ContextBuilder:
                 or "Unknown"
             )
 
+            title = document.get("title")
+
             page = document.get("page_number")
 
-            header = (
-                f"[{knowledge_type.upper()}]\n"
-                f"File: {filename}"
-            )
+            header_lines = [
+                f"Knowledge Type: {knowledge_type.title()}",
+                f"File: {filename}",
+            ]
+
+            if title:
+                header_lines.append(f"Title: {title}")
 
             if page:
-                header += f"\nPage: {page}"
+                header_lines.append(f"Page: {page}")
+
+            header_lines.append("")
 
             context_parts.append(
-                f"{header}\n\n{cleaned_text}"
+                "\n".join(header_lines)
+                + "\n"
+                + cleaned_text
             )
             
             current_size += len(cleaned_text)
@@ -143,20 +152,37 @@ class ContextBuilder:
 
         if knowledge_type == "image":
 
-            text = (
-                document.get("image_summary")
-                or document.get("caption")
-                or document.get("ocr_text")
-                or document.get("text")
-                or ""
-            )
+            sections = []
+
+            if document.get("image_summary"):
+                sections.append(
+                    "Image Summary:\n"
+                    + document["image_summary"]
+                )
+
+            if document.get("caption"):
+                sections.append(
+                    "Caption:\n"
+                    + document["caption"]
+                )
+
+            if document.get("ocr_text"):
+                sections.append(
+                    "OCR Text:\n"
+                    + document["ocr_text"]
+                )
+
+            if document.get("text"):
+                sections.append(
+                    "Additional Content:\n"
+                    + document["text"]
+                )
+
+            text = "\n\n".join(sections)
 
         else:
 
-            text = (
-                document.get("text")
-                or ""
-            )
+            text = document.get("text") or ""
 
         text = self._clean_text(text)
         

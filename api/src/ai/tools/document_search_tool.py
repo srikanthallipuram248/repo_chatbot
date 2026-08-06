@@ -145,6 +145,43 @@ class DocumentSearchTool(BaseTool):
                 filters=filters,
             )
             
+            # ---------------------------------------------
+            # Improve image ranking
+            # ---------------------------------------------
+
+            query_lower = query.lower()
+
+            for chunk in retrieved_chunks:
+
+                if chunk.get("knowledge_type") != "image":
+                    continue
+
+                searchable_text = " ".join(
+                    filter(
+                        None,
+                        [
+                            chunk.get("image_summary"),
+                            chunk.get("ocr_text"),
+                            chunk.get("caption"),
+                            chunk.get("text"),
+                            chunk.get("title"),
+                            chunk.get("filename"),
+                        ],
+                    )
+                ).lower()
+
+                matches = sum(
+                    1
+                    for word in query_lower.split()
+                    if word in searchable_text
+                )
+
+                if matches:
+                    chunk["hybrid_score"] = (
+                        chunk.get("hybrid_score", 0)
+                        + min(matches * 0.08, 0.30)
+                    )
+            
             print("\nRetrieved:", len(retrieved_chunks))
 
             for i, chunk in enumerate(retrieved_chunks[:5]):
@@ -168,14 +205,14 @@ class DocumentSearchTool(BaseTool):
 
             for chunk in retrieved_chunks:
 
-                knowledge_type = chunk.get(
+                chunk_knowledge_type = chunk.get(
                     "knowledge_type",
                     "document",
                 )
 
-                knowledge_types[knowledge_type] = (
+                knowledge_types[chunk_knowledge_type] = (
                     knowledge_types.get(
-                        knowledge_type,
+                        chunk_knowledge_type,
                         0,
                     )
                     + 1
@@ -217,7 +254,7 @@ class DocumentSearchTool(BaseTool):
                 if chunk.get("drive_file_id"):
                     drive_files += 1
 
-                if chunk.get("knowledge_type") == "image":
+                if chunk_knowledge_type == "image":
                     image_files += 1
                 else:
                     document_files += 1
@@ -317,6 +354,15 @@ class DocumentSearchTool(BaseTool):
                 top_k=top_k,
             )
             
+            reranked_chunks.sort(
+                key=lambda item: (
+                    item.get("reranker_score")
+                    or item.get("hybrid_score")
+                    or 0.0
+                ),
+                reverse=True,
+            )
+            
             print("\nRERANK RESULTS")
 
             for chunk in reranked_chunks:
@@ -349,10 +395,34 @@ class DocumentSearchTool(BaseTool):
             # Remove duplicates
             # ---------------------------------------------
             
-            threshold = (
-                self.MIN_DOCUMENT_RELEVANCE
-                or 0.25
-            )
+            is_image_search = False
+
+            if isinstance(
+                knowledge_type,
+                str,
+            ):
+                is_image_search = (
+                    knowledge_type == "image"
+                )
+
+            elif isinstance(
+                knowledge_type,
+                list,
+            ):
+                is_image_search = (
+                    "image" in knowledge_type
+                )
+
+            if is_image_search:
+
+                threshold = 0.10
+
+            else:
+
+                threshold = (
+                    self.MIN_DOCUMENT_RELEVANCE
+                    or 0.25
+                )
 
             reranked_chunks = self._deduplicate(
                 reranked_chunks
@@ -398,7 +468,7 @@ class DocumentSearchTool(BaseTool):
             logger.info(
                 "Top score %.4f (threshold %.4f)",
                 top_score,
-                self.MIN_DOCUMENT_RELEVANCE,
+                threshold,
             )
 
             logger.info(
@@ -478,9 +548,21 @@ class DocumentSearchTool(BaseTool):
             # ---------------------------------------------
             # Context Building
             # ---------------------------------------------
+            reranked_chunks.sort(
+                key=lambda item: (
+                    item.get("reranker_score")
+                    or item.get("hybrid_score")
+                    or 0.0
+                ),
+                reverse=True,
+            )
 
             context = self.context_builder.build(
                 reranked_chunks
+            )
+            logger.info(
+                "Context Preview:\n%s",
+                context["context"][:1000],
             )
 
             logger.info(

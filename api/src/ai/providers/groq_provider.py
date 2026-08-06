@@ -35,14 +35,14 @@ class GroqProvider(BaseProvider):
         api_key=settings.ai.GROQ_API_KEY,
         timeout=60,
     )
-
+        
     def __init__(self) -> None:
         self.client = self._client
-        
-    print("\n========== GROQ CONFIG ==========")
-    print("Model:", settings.ai.GROQ_MODEL)
-    print("API Key:", settings.ai.GROQ_API_KEY[:12] + "...")
-    print("=================================\n")
+
+        logger.info(
+            "Groq initialized | model=%s",
+            settings.ai.GROQ_MODEL,
+        )
 
     def _resolve_generation_config(
         self,
@@ -154,7 +154,6 @@ class GroqProvider(BaseProvider):
                 temperature=temperature,
                 max_tokens=max_tokens,
                 stream=False,
-                response_format={"type": "text"},
             )
 
         except Exception as exc:
@@ -192,9 +191,22 @@ class GroqProvider(BaseProvider):
 
         choice = response.choices[0]
 
+        # Extract response from Groq
         answer = (
-            getattr(choice.message, "content", "") or ""
+            getattr(
+                choice.message,
+                "content",
+                "",
+            )
+            or ""
         ).strip()
+
+        # Remove extra blank lines
+        answer = "\n\n".join(
+            part.strip()
+            for part in answer.split("\n\n")
+            if part.strip()
+        )
 
         if not answer:
 

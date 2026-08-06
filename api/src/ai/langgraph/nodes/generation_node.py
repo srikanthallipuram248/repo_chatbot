@@ -64,16 +64,46 @@ class GenerationNode:
         # Build Prompt
         # --------------------------------------------------
 
+        # --------------------------------------------------
+        # Detect retrieved knowledge types
+        # --------------------------------------------------
+
+        knowledge_types = sorted(
+            {
+                source.get("knowledge_type", "document")
+                for source in state.get("sources", [])
+                if source.get("knowledge_type")
+            }
+        )
+
         prompt = self.prompt_builder.build(
             question=question,
             context=state["context"],
             history=state["history"],
         )
+
+        if knowledge_types:
+
+            prompt["messages"].insert(
+                1,
+                {
+                    "role": "system",
+                    "content": (
+                        "Retrieved Knowledge Types: "
+                        + ", ".join(knowledge_types)
+                        + ". Use this information to determine "
+                        "how to interpret the retrieved context."
+                    ),
+                },
+            )
         
         logger.debug(
-            "Prompt built | history=%d | context_chars=%d",
+            "Prompt built | history=%d | context_chars=%d | knowledge=%s",
             len(state["history"]),
             len(state["context"]),
+            ", ".join(knowledge_types)
+            if knowledge_types
+            else "general",
         )
 
         # --------------------------------------------------

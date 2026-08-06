@@ -197,3 +197,97 @@ export interface RepositoryAnalysisData {
 
     totalSize?: number;
 }
+
+// ------------------------------------------------------
+// Repository Explorer
+// ------------------------------------------------------
+
+export interface RepositoryTreeNode {
+    id: string;
+
+    name: string;
+
+    path: string;
+
+    type: "file" | "directory";
+
+    extension?: string;
+
+    language?: string;
+
+    size?: number;
+
+    children?: RepositoryTreeNode[];
+
+    hasChildren?: boolean;
+}
+
+export interface RepositoryFileContent {
+    path: string;
+
+    name: string;
+
+    extension: string;
+
+    language: string;
+
+    size: number;
+
+    content: string;
+
+    checksum?: string;
+
+    lastModified?: string;
+}
+
+export interface RepositoryBreadcrumbItem {
+    name: string;
+
+    path: string;
+}
+
+export interface RepositorySearchResult {
+    path: string;
+
+    name: string;
+
+    type: "file" | "directory";
+
+    language?: string;
+}
+
+export interface RepositoryArchitectureNode {
+    id: string;
+
+    label: string;
+
+    type: string;
+
+    children?: RepositoryArchitectureNode[];
+}
+
+export interface RepositoryDependencyNode {
+    id: string;
+
+    source: string;
+
+    target: string;
+
+    dependencyType?: string;
+}
+
+export interface RepositorySymbol {
+    name: string;
+
+    type:
+        | "class"
+        | "function"
+        | "method"
+        | "interface"
+        | "enum"
+        | "variable";
+
+    file: string;
+
+    line: number;
+}

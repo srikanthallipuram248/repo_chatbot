@@ -84,6 +84,10 @@ from src.modules.databases.services.database_response_builder import (
     database_response_builder,
 )
 
+from src.ai.retrieval.context_builder import (
+    ContextBuilder,
+)
+
 
 from src.core.logging import get_logger
 
@@ -103,17 +107,18 @@ class AIEngine:
     - Persist AI usage
     """
 
+    _search_tool = DocumentSearchTool()
+    
+    _search_tool = DocumentSearchTool()    
     _graph = ChatGraph()
 
     _search_tool = DocumentSearchTool()
-    
     _image_search_tool = DocumentSearchTool()
 
     _web_search_service = WebSearchService()
-
     _context_evaluator = ContextEvaluator()
-
     _repository_detector = RepositoryIntentDetector()
+    _context_builder = ContextBuilder()
 
 
     def __init__(self, db: Session):
@@ -139,6 +144,8 @@ class AIEngine:
 
         self.database_service = DatabaseService()
 
+        self.context_builder = self._context_builder
+        
         self.repository_detector = self._repository_detector
 
         self.repository_service = RepositoryService(
@@ -960,7 +967,9 @@ class AIEngine:
 
         elif intent == ChatIntent.IMAGE:
 
-            logger.info("Searching images...")
+            logger.info(
+                "Searching image knowledge..."
+            )
 
             image_result = await self._search_images(
                 question=question,
@@ -973,9 +982,16 @@ class AIEngine:
 
         elif intent == ChatIntent.DOCUMENT:
 
-            logger.info("Searching documents...")
+            logger.info(
+                "Searching documents and images..."
+            )
 
             document_result = await self._search_documents(
+                question=question,
+                document_ids=document_ids,
+            )
+
+            image_result = await self._search_images(
                 question=question,
                 document_ids=document_ids,
             )
@@ -987,7 +1003,7 @@ class AIEngine:
         else:
 
             logger.info(
-                "General question detected. Searching documents..."
+                "General question detected. Searching all enterprise knowledge..."
             )
 
             document_result = await self._search_documents(
@@ -995,60 +1011,10 @@ class AIEngine:
                 document_ids=document_ids,
             )
 
-        # ==================================================
-        # Merge Context
-        # ==================================================
-
-        contexts = []
-
-        if repository_result.get("context"):
-            contexts.append(
-                "===== REPOSITORY =====\n"
-                + repository_result["context"]
+            image_result = await self._search_images(
+                question=question,
+                document_ids=document_ids,
             )
-
-        if document_result.get("context"):
-            contexts.append(
-                "===== DOCUMENT =====\n"
-                + document_result["context"]
-            )
-
-        if image_result.get("context"):
-            contexts.append(
-                "===== IMAGE =====\n"
-                + image_result["context"]
-            )
-
-        merged_context = "\n\n".join(contexts)
-
-        # ==================================================
-        # Merge Sources
-        # ==================================================
-
-        merged_sources = []
-
-        seen_sources = set()
-
-        for source in (
-            repository_result.get("sources", [])
-            + document_result.get("sources", [])
-            + image_result.get("sources", [])
-        ):
-
-            key = (
-                source.get("knowledge_type"),
-                source.get("chunk_id"),
-                source.get("document_id"),
-                source.get("repository_id"),
-                source.get("url"),
-            )
-
-            if key in seen_sources:
-                continue
-
-            seen_sources.add(key)
-            merged_sources.append(source)
-
         # ==================================================
         # Merge Documents
         # ==================================================
@@ -1065,6 +1031,8 @@ class AIEngine:
 
             key = (
                 item.get("knowledge_type"),
+                item.get("document_id"),
+                item.get("repository_id"),
                 item.get("chunk_id"),
             )
 
@@ -1072,7 +1040,34 @@ class AIEngine:
                 continue
 
             seen_documents.add(key)
+
             merged_documents.append(item)
+        
+        
+        # ==================================================
+        # Sort by Relevance
+        # ==================================================
+
+        merged_documents.sort(
+            key=lambda item: (
+                item.get("reranker_score")
+                or item.get("hybrid_score")
+                or item.get("vector_score")
+                or 0.0
+            ),
+            reverse=True,
+        )
+        
+        # ==================================================
+        # Merge Context
+        # ==================================================
+        
+        context_result = self.context_builder.build(
+            merged_documents,
+            )
+        
+        merged_context = context_result["context"]
+        merged_sources = context_result["sources"]
 
         # ==================================================
         # Logging
