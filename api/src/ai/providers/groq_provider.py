@@ -33,7 +33,7 @@ class GroqProvider(BaseProvider):
 
     _client = AsyncGroq(
         api_key=settings.ai.GROQ_API_KEY,
-        timeout=60,
+        timeout=settings.ai.LLM_TIMEOUT_SECONDS,
     )
 
     def __init__(self) -> None:
@@ -123,6 +123,17 @@ class GroqProvider(BaseProvider):
             max_tokens=max_tokens,
         )
 
+        if not messages:
+            raise ValueError(
+                "messages cannot be empty."
+            )
+
+        messages = [
+            message
+            for message in messages
+            if message.get("content", "").strip()
+        ]
+
         logger.info(
             "Generating response using Groq | model=%s",
             model,
@@ -138,13 +149,27 @@ class GroqProvider(BaseProvider):
                 len(messages),
             )
 
-            response = await self.client.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                stream=False,
-            )
+            for attempt in range(settings.ai.LLM_MAX_RETRIES + 1):
+                try:
+                    response = await self.client.chat.completions.create(
+                        model=model,
+                        messages=messages,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        stream=False,
+                    )
+                    break
+
+                except Exception:
+
+                    if attempt >= settings.ai.LLM_MAX_RETRIES:
+                        raise
+
+                    logger.warning(
+                        "Retrying Groq request (%d/%d)",
+                        attempt + 1,
+                        settings.ai.LLM_MAX_RETRIES,
+                    )
 
         except Exception as exc:
             logger.exception(
@@ -188,9 +213,7 @@ class GroqProvider(BaseProvider):
         ).strip()
 
         # Remove extra blank lines
-        answer = "\n\n".join(
-            part.strip() for part in answer.split("\n\n") if part.strip()
-        )
+        answer = self._normalize_answer(answer)
 
         if not answer:
 
@@ -206,8 +229,25 @@ class GroqProvider(BaseProvider):
             "metadata": {
                 "provider": "groq",
                 "model": response.model,
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+                "latency_ms": round(
+                    (time.perf_counter() - started) * 1000,
+                    2,
+                ),
             },
         }
+
+    def _normalize_answer(
+        self,
+        answer: str,
+    ) -> str:
+
+        return "\n\n".join(
+            part.strip()
+            for part in answer.split("\n\n")
+            if part.strip()
+        )
 
     # ==================================================
     # Streaming Completion
@@ -231,12 +271,28 @@ class GroqProvider(BaseProvider):
             max_tokens=max_tokens,
         )
 
+        if not messages:
+            raise ValueError(
+                "messages cannot be empty."
+            )
+
+        messages = [
+            message
+            for message in messages
+            if message.get("content", "").strip()
+        ]
+
         logger.info(
             "Streaming response using Groq | model=%s",
             model,
         )
 
         started = time.perf_counter()
+
+        logger.debug(
+            "Prompt messages=%d",
+            len(messages),
+        )
 
         try:
 

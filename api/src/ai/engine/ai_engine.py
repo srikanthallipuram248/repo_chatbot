@@ -19,9 +19,6 @@ from src.modules.ai_mode.services.ai_settings_service import (
 )
 from src.ai.pricing.token_cost_calculator import TokenCostCalculator
 
-from src.ai.tools.document_search_tool import (
-    DocumentSearchTool,
-)
 
 from src.modules.web_search.schemas.web_search_request import (
     WebSearchRequest,
@@ -55,25 +52,21 @@ from src.modules.chat.services.intent_detector import (
     intent_detector,
 )
 
-from src.modules.chat.constants.chat_intents import (
-    ChatIntent,
-)
-
-from src.modules.databases.services.database_service import (
-    DatabaseService,
-)
-
 from src.modules.databases.services.database_response_builder import (
     database_response_builder,
 )
 
-from src.ai.retrieval.context_builder import (
-    ContextBuilder,
+
+from src.ai.retrieval.retrieval_service import (
+    RetrievalService,
 )
 
 from src.modules.repositories.services.repository_service import (
     RepositoryService,
 )
+
+from src.ai.router.knowledge_router import KnowledgeRouter
+from src.modules.workspace.services.workspace_service import WorkspaceService
 
 from src.core.logging import get_logger
 
@@ -93,23 +86,18 @@ class AIEngine:
     - Persist AI usage
     """
 
-    _search_tool = DocumentSearchTool()
-    _image_search_tool = DocumentSearchTool()
+
     _graph = ChatGraph()
 
     _web_search_service = WebSearchService()
     _context_evaluator = ContextEvaluator()
-    _context_builder = ContextBuilder()
+    
 
     def __init__(self, db: Session):
 
         self.db = db
 
         self.graph = self._graph
-
-        self.search_tool = self._search_tool
-
-        self.image_search_tool = self._image_search_tool
 
         self.settings_service = AISettingsService()
         self.usage_repository = AIUsageRepository()
@@ -122,12 +110,32 @@ class AIEngine:
 
         self.qdrant_service = QdrantService()
 
-        self.database_service = DatabaseService()
-
-        self.context_builder = self._context_builder
+        self.retrieval_service = RetrievalService(
+            db=self.db,
+        )
 
         self.repository_service = RepositoryService(
             db=self.db,
+        )
+
+        # ==========================================
+        # Workspace
+        # ==========================================
+
+        self.workspace_service = WorkspaceService(
+            retrieval_service=self.retrieval_service,
+            repository_service=self.repository_service,
+        )
+
+        # ==========================================
+        # Knowledge Router
+        # ==========================================
+
+        self.knowledge_router = KnowledgeRouter(
+            retrieval_service=self.retrieval_service,
+            repository_service=self.repository_service,
+            web_search_service=self.web_search_service,
+            workspace_service=self.workspace_service,
         )
 
     async def execute(
@@ -172,43 +180,150 @@ class AIEngine:
 
             intent = intent_result.intent
 
+            # ==========================================
+            # Route enterprise knowledge
+            # ==========================================
+
+            route = self.knowledge_router.route(
+                question=question,
+                intent=intent_result,
+                user_id=user_id,
+            )
+
+            # ==========================================
+            # Routed enterprise knowledge
+            # ==========================================
+
+            workspace = route.get("workspace")
+
+            documents = route.get("documents")
+
+            repository = route.get("repository")
+
+            database = route.get("database")
+
+            google_drive = route.get("google_drive")
+
+            ocr = route.get("ocr")
+
+            web = route.get("web")
+
+            memory = route.get("memory")
+
+            logger.info("Knowledge Route: %s", route.keys())
+
             logger.info(
                 "Detected intent: %s (%.2f)",
                 intent.value,
                 intent_result.confidence,
             )
 
-            search_result = await self._retrieve_context(
-                user_id=user_id,
-                question=question,
-                intent=intent,
-                document_ids=document_ids,
-                repository_id=repository_id,
-            )
+            workspace = route.get("workspace")
 
-            retrieval_metadata = search_result.get(
-                "metadata",
-                {},
-            )
+            if workspace is not None:
 
-            database_result = search_result.get("database_result")
-
-            if database_result is not None:
-
-                logger.info("Returning database response.")
-
-                return database_response_builder.build(
-                    database_result,
+                return self._build_chat_response(
+                    answer=workspace,
+                    sources=[],
+                    documents_found=False,
+                    response_type=ResponseType.GENERAL,
+                    actions=[],
+                    metadata={
+                        "answer_source": "workspace",
+                    },
                 )
 
-            documents = search_result.get("documents", [])
-            context = search_result.get("context", "")
-            sources = search_result.get("sources", [])
+            documents = route.get("documents")
 
-            documents_found = search_result.get(
-                "documents_found",
-                bool(documents),
-            )
+            if documents is not None:
+
+                retrieved = documents
+
+            else:
+
+                # ==================================================
+                # Workspace
+                # ==================================================
+
+                if workspace is not None:
+
+                    return self._build_chat_response(
+                        answer=workspace,
+                        sources=[],
+                        documents_found=False,
+                        response_type=ResponseType.GENERAL,
+                        actions=[],
+                        metadata={
+                            "answer_source": "workspace",
+                        },
+                    )
+
+                # ==================================================
+                # Documents
+                # ==================================================
+
+                if documents is not None:
+
+                    retrieved = documents
+
+                else:
+
+                    retrieved = await self.retrieval_service.retrieve(
+                        question=question,
+                        intent=intent_result,
+                        user_id=user_id,
+                        conversation_id=conversation_id,
+                    )
+
+                # ==================================================
+                # Repository (Future)
+                # ==================================================
+
+                if repository is not None:
+                    logger.info("Repository context available.")
+
+                # ==================================================
+                # Database (Future)
+                # ==================================================
+
+                if database is not None:
+                    logger.info("Database context available.")
+
+                # ==================================================
+                # Google Drive (Future)
+                # ==================================================
+
+                if google_drive is not None:
+                    logger.info("Google Drive context available.")
+
+                # ==================================================
+                # OCR / Images (Future)
+                # ==================================================
+
+                if ocr is not None:
+                    logger.info("OCR context available.")
+
+                # ==================================================
+                # Web (Future)
+                # ==================================================
+
+                if web is not None:
+                    logger.info("Web context available.")
+
+                # ==================================================
+                # Memory (Future)
+                # ==================================================
+
+                if memory is not None:
+                    logger.info("Memory context available.")
+
+            retrieval_metadata = retrieved.metadata
+
+            context = "\n\n".join(retrieved.context)
+
+            sources = retrieved.sources
+
+            documents_found = bool(retrieved.context)
 
             metadata = {
                 "answer_source": "general",
@@ -548,38 +663,6 @@ class AIEngine:
 
         logger.debug("Streaming completed.")
 
-    # ==================================================
-    # Document Retrieval
-    # ==================================================
-
-    async def _search_documents(
-        self,
-        *,
-        question: str,
-        document_ids: Optional[list[int]] = None,
-    ) -> dict:
-        """
-        Search uploaded documents.
-        """
-
-        return await self.search_tool.execute(
-            query=question,
-            document_ids=document_ids,
-            knowledge_type="document",
-        )
-
-    async def _search_images(
-        self,
-        *,
-        question: str,
-        document_ids: Optional[list[int]] = None,
-    ) -> dict:
-
-        return await self.image_search_tool.execute(
-            query=question,
-            document_ids=document_ids,
-            knowledge_type="image",
-        )
 
     # ==================================================
     # Web Search
@@ -668,55 +751,6 @@ class AIEngine:
             web_search=web_search,
         )
 
-    # def _get_validated_settings(
-    #     self,
-    #     *,
-    #     user_id: int,
-    # ):
-    #     """
-    #     Load AI settings and validate AI mode and token limits.
-    #     """
-
-    #     settings = self.settings_service.get_or_create_settings(
-    #         db=self.db,
-    #         user_id=user_id,
-    #     )
-
-    #     logger.info(
-    #         "Validated AI Settings | enabled=%s provider=%s model=%s",
-    #         settings.enabled,
-    #         settings.provider,
-    #         settings.model,
-    #     )
-
-    #     if not settings.enabled:
-    #         raise ValueError("AI Mode is disabled.")
-
-    #     daily_remaining = (
-    #         self.settings_service.get_remaining_daily_tokens(
-    #             self.db,
-    #             user_id,
-    #         )
-    #     )
-
-    #     if daily_remaining <= 0:
-    #         raise ValueError(
-    #             "Daily token limit exceeded."
-    #         )
-
-    #     monthly_remaining = (
-    #         self.settings_service.get_remaining_monthly_tokens(
-    #             self.db,
-    #             user_id,
-    #         )
-    #     )
-
-    #     if monthly_remaining <= 0:
-    #         raise ValueError(
-    #             "Monthly token limit exceeded."
-    #         )
-
-    #     return settings
 
     def _build_chat_response(
         self,
@@ -749,227 +783,6 @@ class AIEngine:
             response.metadata = metadata
 
         return response
-
-    # ===========================
-    # Retreve Content
-    # ===========================
-    async def _retrieve_context(
-        self,
-        *,
-        user_id: int,
-        question: str,
-        intent: ChatIntent,
-        repository_id: str | None,
-        document_ids: list[int] | None,
-    ):
-        search_started = time.perf_counter()
-
-        document_result = {
-            "context": "",
-            "sources": [],
-            "documents": [],
-        }
-
-        image_result = {
-            "context": "",
-            "sources": [],
-            "documents": [],
-        }
-
-        repository_result = {
-            "context": "",
-            "sources": [],
-            "documents": [],
-        }
-
-        database_result = None
-
-        logger.info(
-            "Knowledge retrieval started | intent=%s",
-            intent.value,
-        )
-
-        # ==================================================
-        # DATABASE
-        # ==================================================
-
-        if intent == ChatIntent.DATABASE:
-
-            logger.info("Executing database query...")
-
-            database_result = self.database_service.query(
-                connection_id="default",
-                question=question,
-            )
-
-            return {
-                "database_result": database_result,
-                "documents": [],
-                "context": "",
-                "sources": [],
-                "documents_found": True,
-                "metadata": {
-                    "database_used": True,
-                    "answer_source": "database",
-                },
-            }
-
-        # ==================================================
-        # REPOSITORY
-        # ==================================================
-
-        elif intent == ChatIntent.REPOSITORY:
-
-            logger.info("Searching repository...")
-
-            repository_result = await self.search_tool.execute(
-                query=question,
-                repository_id=repository_id,
-                knowledge_type="repository",
-            )
-
-        # ==================================================
-        # IMAGE
-        # ==================================================
-
-        elif intent == ChatIntent.IMAGE:
-
-            logger.info("Searching image knowledge...")
-
-            image_result = await self._search_images(
-                question=question,
-                document_ids=document_ids,
-            )
-
-        # ==================================================
-        # DOCUMENT
-        # ==================================================
-
-        elif intent == ChatIntent.DOCUMENT:
-
-            logger.info("Searching documents and images...")
-
-            document_result = await self._search_documents(
-                question=question,
-                document_ids=document_ids,
-            )
-
-            image_result = await self._search_images(
-                question=question,
-                document_ids=document_ids,
-            )
-
-        # ==================================================
-        # GENERAL
-        # ==================================================
-
-        else:
-
-            logger.info(
-                "General question detected. Searching all enterprise knowledge..."
-            )
-
-            document_result = await self._search_documents(
-                question=question,
-                document_ids=document_ids,
-            )
-
-            image_result = await self._search_images(
-                question=question,
-                document_ids=document_ids,
-            )
-        # ==================================================
-        # Merge Documents
-        # ==================================================
-
-        merged_documents = []
-
-        seen_documents = set()
-
-        for item in (
-            repository_result.get("documents", [])
-            + document_result.get("documents", [])
-            + image_result.get("documents", [])
-        ):
-
-            key = (
-                item.get("knowledge_type"),
-                item.get("document_id"),
-                item.get("repository_id"),
-                item.get("chunk_id"),
-            )
-
-            if key in seen_documents:
-                continue
-
-            seen_documents.add(key)
-
-            merged_documents.append(item)
-
-        # ==================================================
-        # Sort by Relevance
-        # ==================================================
-
-        merged_documents.sort(
-            key=lambda item: (
-                item.get("reranker_score")
-                or item.get("hybrid_score")
-                or item.get("vector_score")
-                or 0.0
-            ),
-            reverse=True,
-        )
-
-        # ==================================================
-        # Merge Context
-        # ==================================================
-
-        context_result = self.context_builder.build(
-            merged_documents,
-        )
-
-        merged_context = context_result["context"]
-        merged_sources = context_result["sources"]
-
-        # ==================================================
-        # Logging
-        # ==================================================
-
-        elapsed_ms = (time.perf_counter() - search_started) * 1000
-
-        logger.info(
-            "Knowledge retrieval completed | "
-            "repository=%d document=%d image=%d total=%d "
-            "time=%.2f ms",
-            len(repository_result.get("documents", [])),
-            len(document_result.get("documents", [])),
-            len(image_result.get("documents", [])),
-            len(merged_documents),
-            elapsed_ms,
-        )
-
-        # ==================================================
-        # Return
-        # ==================================================
-
-        knowledge_types = {
-            source.get("knowledge_type", "document")
-            for source in merged_sources
-        }
-
-        return {
-            "database_result": database_result,
-            "documents": merged_documents,
-            "context": merged_context,
-            "sources": merged_sources,
-            "documents_found": bool(merged_documents),
-            "metadata": {
-                "repository_used": "repository" in knowledge_types,
-                "image_used": "image" in knowledge_types,
-                "drive_used": "drive" in knowledge_types,
-                "web_used": "web" in knowledge_types,
-            },
-        }
 
     def _save_usage(
         self,

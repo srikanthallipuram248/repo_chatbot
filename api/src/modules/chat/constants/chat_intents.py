@@ -3,21 +3,28 @@ from enum import Enum
 
 class ChatIntent(str, Enum):
     """
-    Supported chatbot intents.
+    High-level user intent.
+
+    Intent identifies the user's objective,
+    independent of any specific knowledge source,
+    provider, or connector.
     """
 
-    GENERAL = "general"
+    # Ask questions using enterprise knowledge
+    KNOWLEDGE = "knowledge"
 
-    DOCUMENT = "document"
+    # Analyze existing information
+    ANALYZE = "analyze"
 
-    REPOSITORY = "repository"
+    # Generate new content
+    GENERATE = "generate"
 
-    DATABASE = "database"
+    # Execute actions or workflows
+    AUTOMATION = "automation"
 
-    GOOGLE_DRIVE = "google_drive"
+    # General conversation
+    CONVERSATION = "conversation"
 
-    WEB = "web"
-
-    IMAGE = "image"
-
-    DASHBOARD = "dashboard"
+    # Unable to classify
+    UNKNOWN = "unknown"
+    

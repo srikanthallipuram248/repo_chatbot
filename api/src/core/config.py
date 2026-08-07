@@ -167,6 +167,10 @@ class AISettings(BaseConfig):
 
     MAX_TOKENS: int = 4096
 
+    LLM_TIMEOUT_SECONDS: int = 120
+
+    LLM_MAX_RETRIES: int = 2
+
     # MODEL: str = GROQ_MODEL
 
 
@@ -188,13 +192,23 @@ class AISettings(BaseConfig):
     # Minimum number of chunks to retrieve
     MIN_RETRIEVAL: int = 25
 
+    MAX_RETRIEVED_CHUNKS: int = 20
+
+    MAX_REPOSITORY_CHUNKS: int = 50
+
+    MAX_DOCUMENT_CHUNKS: int = 25
+
+    MAX_DATABASE_ROWS: int = 100
+
+    MAX_WEB_RESULTS: int = 5
+
     # ======================================================
     # Context Builder
     # ======================================================
 
-    MAX_CONTEXT_CHARS: int = 12000
+    MAX_HISTORY_MESSAGES: int = 20
 
-    MIN_CONTEXT_CHUNK_LENGTH: int = 30
+    MAX_CONTEXT_CHARACTERS: int = 60000
 
 
     # ======================================================

@@ -1,6 +1,7 @@
-from typing import List
+from typing import Any
 
 from src.ai.prompts.system_prompt import SYSTEM_PROMPT
+from src.core.config import settings
 
 
 class PromptBuilder:
@@ -15,7 +16,8 @@ class PromptBuilder:
     - Build provider-independent prompt
     """
 
-    MAX_HISTORY_MESSAGES = 20
+    MAX_HISTORY_MESSAGES = settings.ai.MAX_HISTORY_MESSAGES
+    MAX_CONTEXT_CHARACTERS = settings.ai.MAX_CONTEXT_CHARACTERS
 
     _ALLOWED_ROLES = {
         "system",
@@ -77,7 +79,7 @@ class PromptBuilder:
         "- Why am I getting this error?\n"
         "- Explain this diagram.\n"
         "- Summarize this image.\n"
-        "- What is shown in this picture?\n"
+        "- What is shown in this picture?\n\n"
 
         "Use the retrieved context together with your reasoning to produce a clear, complete and well-structured explanation.\n\n"
 
@@ -97,11 +99,17 @@ class PromptBuilder:
         *,
         question: str,
         context: str,
-        history: List[dict] | None = None,
+        history: list[dict] | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> dict:
 
         question = (question or "").strip()
         context = (context or "").strip()
+        metadata = metadata or {}
+
+        # Prevent oversized prompts
+        if len(context) > self.MAX_CONTEXT_CHARACTERS:
+            context = context[: self.MAX_CONTEXT_CHARACTERS]
 
         messages = [
             {
@@ -110,41 +118,55 @@ class PromptBuilder:
             }
         ]
 
-        # ==========================================
+        # ==================================================
         # Conversation History
-        # ==========================================
+        # ==================================================
 
-        history = (history or [])[-self.MAX_HISTORY_MESSAGES:]
+        history = (history or [])[-self.MAX_HISTORY_MESSAGES :]
 
         for message in history:
 
             role = message.get("role")
             content = message.get("content")
 
-            if (
-                role in self._ALLOWED_ROLES
-                and content
-            ):
-                messages.append(
-                    {
-                        "role": role,
-                        "content": content.strip(),
-                    }
-                )
+            if role not in self._ALLOWED_ROLES:
+                continue
 
-        # ==========================================
+            if not content:
+                continue
+
+            content = str(content).strip()
+
+            if not content:
+                continue
+
+            messages.append(
+                {
+                    "role": role,
+                    "content": content,
+                }
+            )
+
+        # ==================================================
         # Enterprise Knowledge
-        # ==========================================
+        # ==================================================
 
         if context:
+
+            knowledge = (
+                self._KNOWLEDGE_PROMPT
+                + "\n"
+                + "=" * 60
+                + "\n"
+                + context
+                + "\n"
+                + "=" * 60
+            )
 
             messages.append(
                 {
                     "role": "system",
-                    "content": (
-                        self._KNOWLEDGE_PROMPT
-                        + context
-                    ),
+                    "content": knowledge,
                 }
             )
 
@@ -157,9 +179,9 @@ class PromptBuilder:
                 }
             )
 
-        # ==========================================
+        # ==================================================
         # User Question
-        # ==========================================
+        # ==================================================
 
         messages.append(
             {
@@ -172,4 +194,6 @@ class PromptBuilder:
             "messages": messages,
             "has_context": bool(context),
             "history_count": len(history),
+            "metadata": metadata,
         }
+    
