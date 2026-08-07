@@ -29,16 +29,18 @@ class WorkspaceService:
     def __init__(
         self,
         *,
-        document_repository=None,
-        repository_repository=None,
-        conversation_repository=None,
-        google_drive_repository=None,
+        retrieval_service=None,
+        repository_service=None,
+        database_service=None,
+        google_drive_service=None,
+        memory_service=None,
     ) -> None:
 
-        self.document_repository = document_repository
-        self.repository_repository = repository_repository
-        self.conversation_repository = conversation_repository
-        self.google_drive_repository = google_drive_repository
+        self.retrieval_service = retrieval_service
+        self.repository_service = repository_service
+        self.database_service = database_service
+        self.google_drive_service = google_drive_service
+        self.memory_service = memory_service
 
     # =====================================================
     # Workspace Summary
@@ -65,11 +67,11 @@ class WorkspaceService:
         user_id: int | None = None,
     ) -> int:
 
-        if self.document_repository is None:
+        if self.retrieval_service is None:
             return 0
 
-        if hasattr(self.document_repository, "count"):
-            return self.document_repository.count(user_id)
+        if hasattr(self.retrieval_service, "count_documents"):
+            return self.retrieval_service.count_documents(user_id)
 
         return 0
 
@@ -79,11 +81,11 @@ class WorkspaceService:
         limit: int = 10,
     ) -> list[dict]:
 
-        if self.document_repository is None:
+        if self.retrieval_service is None:
             return []
 
-        if hasattr(self.document_repository, "get_recent"):
-            return self.document_repository.get_recent(
+        if hasattr(self.retrieval_service, "recent_documents"):
+            return self.retrieval_service.recent_documents(
                 user_id=user_id,
                 limit=limit,
             )
@@ -99,11 +101,11 @@ class WorkspaceService:
         user_id: int | None = None,
     ) -> int:
 
-        if self.repository_repository is None:
+        if self.repository_service is None:
             return 0
 
-        if hasattr(self.repository_repository, "count"):
-            return self.repository_repository.count(user_id)
+        if hasattr(self.repository_service, "count"):
+            return self.repository_service.count(user_id)
 
         return 0
 
@@ -112,11 +114,11 @@ class WorkspaceService:
         user_id: int | None = None,
     ) -> list[dict]:
 
-        if self.repository_repository is None:
+        if self.repository_service is None:
             return []
 
-        if hasattr(self.repository_repository, "list"):
-            return self.repository_repository.list(user_id)
+        if hasattr(self.repository_service, "list"):
+            return self.repository_service.list(user_id)
 
         return []
 
@@ -146,12 +148,19 @@ class WorkspaceService:
         user_id: int | None = None,
     ) -> int:
 
-        if self.google_drive_repository is None:
+        if self.google_drive_service is None:
             return 0
 
-        if hasattr(self.google_drive_repository, "count"):
-            return self.google_drive_repository.count(user_id)
+        if hasattr(self.google_drive_service, "count_accounts"):
+            return self.google_drive_service.count_accounts(user_id)
 
+        return 0
+
+    # Conversation count 
+    def get_conversation_count(
+        self,
+        user_id: int | None = None,
+    ) -> int:
         return 0
 
     # =====================================================

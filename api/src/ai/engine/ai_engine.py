@@ -125,6 +125,9 @@ class AIEngine:
         self.workspace_service = WorkspaceService(
             retrieval_service=self.retrieval_service,
             repository_service=self.repository_service,
+            database_service=self.database_service,
+            google_drive_service=self.google_drive_service,
+            memory_service=self.memory_service,
         )
 
         # ==========================================
