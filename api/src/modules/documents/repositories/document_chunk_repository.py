@@ -1,114 +1,122 @@
 """
 Document Chunk Repository
 
-Responsibilities
-----------------
-- Save chunks
-- Bulk save chunks
-- Retrieve document chunks
-- Delete document chunks
+Handles persistence and lexical retrieval of document chunks.
 """
 
 from __future__ import annotations
 
-from sqlalchemy import (
-    func,
-    select,
-)
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from src.modules.documents.models.document_chunk_model import (
-    DocumentChunk,
-)
+from src.modules.documents.models.document_chunk_model import DocumentChunk
 
 
 class DocumentChunkRepository:
+    """Persistence and retrieval layer for document chunks."""
 
-    def __init__(self, db: Session):
-
+    def __init__(self, db: Session) -> None:
         self.db = db
 
-    # ======================================================
-    # Create
-    # ======================================================
+    # =========================================================
+    # CREATE
+    # =========================================================
 
-    def create(
-        self,
-        chunk: DocumentChunk,
-    ) -> DocumentChunk:
-
+    def create(self, chunk: DocumentChunk) -> DocumentChunk:
         self.db.add(chunk)
         self.db.commit()
         self.db.refresh(chunk)
-
         return chunk
-
-    # ======================================================
-    # Bulk Create
-    # ======================================================
 
     def bulk_create(
         self,
         chunks: list[DocumentChunk],
     ) -> list[DocumentChunk]:
-
         if not chunks:
             return []
 
         self.db.add_all(chunks)
         self.db.commit()
 
-        for chunk in chunks:
-            self.db.refresh(chunk)
-
         return chunks
 
-    # ======================================================
-    # Get By Document
-    # ======================================================
+    # =========================================================
+    # READ
+    # =========================================================
 
     def get_by_document_id(
         self,
         document_id: int,
     ) -> list[DocumentChunk]:
-
         stmt = (
             select(DocumentChunk)
-            .where(
-                DocumentChunk.document_id == document_id
-            )
+            .where(DocumentChunk.document_id == document_id)
             .order_by(DocumentChunk.chunk_index)
+        )
+
+        return list(self.db.scalars(stmt).all())
+
+    def get_by_id(
+        self,
+        chunk_id: int,
+    ) -> DocumentChunk | None:
+        return self.db.get(
+            DocumentChunk,
+            chunk_id,
+        )
+
+    # =========================================================
+    # SEARCH
+    # =========================================================
+
+    def get_searchable_chunks(
+        self,
+        *,
+        document_ids: list[int] | None = None,
+        limit: int = 5000,
+    ) -> list[DocumentChunk]:
+        """
+        Return document chunks for lexical/BM25 retrieval.
+
+        This search intentionally does not depend on Qdrant.
+        That allows exact terms such as product names,
+        identifiers, acronyms and technical keywords to be
+        found even when semantic vector similarity is weak.
+        """
+
+        if limit <= 0:
+            return []
+
+        stmt = select(DocumentChunk)
+
+        if document_ids:
+            stmt = stmt.where(
+                DocumentChunk.document_id.in_(
+                    [int(document_id) for document_id in document_ids]
+                )
+            )
+
+        stmt = (
+            stmt
+            .order_by(
+                DocumentChunk.document_id,
+                DocumentChunk.chunk_index,
+            )
+            .limit(limit)
         )
 
         return list(
             self.db.scalars(stmt).all()
         )
 
-    # ======================================================
-    # Get By Chunk Id
-    # ======================================================
-
-    def get_by_id(
-        self,
-        chunk_id: int,
-    ) -> DocumentChunk | None:
-
-        stmt = (
-            select(DocumentChunk)
-            .where(DocumentChunk.id == chunk_id)
-        )
-
-        return self.db.scalar(stmt)
-
-    # ======================================================
-    # Count
-    # ======================================================
+    # =========================================================
+    # COUNT
+    # =========================================================
 
     def count_by_document(
         self,
         document_id: int,
     ) -> int:
-
         stmt = (
             select(func.count())
             .select_from(DocumentChunk)
@@ -119,25 +127,18 @@ class DocumentChunkRepository:
 
         return self.db.scalar(stmt) or 0
 
-    # ======================================================
-    # Delete
-    # ======================================================
+    # =========================================================
+    # DELETE
+    # =========================================================
 
     def delete_by_document(
         self,
         document_id: int,
     ) -> None:
-
-        stmt = (
-            select(DocumentChunk)
-            .where(
+        self.db.execute(
+            delete(DocumentChunk).where(
                 DocumentChunk.document_id == document_id
             )
         )
-
-        chunks = self.db.scalars(stmt).all()
-
-        for chunk in chunks:
-            self.db.delete(chunk)
 
         self.db.commit()

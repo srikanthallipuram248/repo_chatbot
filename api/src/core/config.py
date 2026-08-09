@@ -147,7 +147,7 @@ class AISettings(BaseConfig):
     # Tavily Web Search
     # ======================================================
 
-    TAVILY_API_KEY: str = ""
+    TAVILY_API_KEY: str = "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"
 
     TAVILY_SEARCH_DEPTH: str = "basic"
 
@@ -281,7 +281,7 @@ class QdrantSettings(BaseConfig):
 
     VECTOR_DISTANCE: str = "COSINE"
 
-    SEARCH_SCORE_THRESHOLD: float = 0.4
+    SEARCH_SCORE_THRESHOLD: float = 0.0
     
 # ==========================================================
 # Upload Settings

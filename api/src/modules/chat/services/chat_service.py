@@ -60,6 +60,7 @@ class ChatService:
         question: str,
         user_id: int,
         document_ids: Optional[list[int]] = None,
+        image_ids: Optional[list[int]] = None,
         repository_id: str | None = None,
         web_search: bool = False,
     ) -> ChatResponse:
@@ -91,6 +92,7 @@ class ChatService:
                 question=question,
                 history=history,
                 document_ids=document_ids,
+                image_ids=image_ids,
                 repository_id=repository_id,
                 web_search=web_search,
             )
@@ -143,6 +145,7 @@ class ChatService:
         question: str,
         user_id: int,
         document_ids: Optional[list[int]] = None,
+        image_ids: Optional[list[int]] = None,
         repository_id: str | None = None,
         web_search: bool = False,
     ):
@@ -172,6 +175,7 @@ class ChatService:
             question=question,
             history=history,
             document_ids=document_ids,
+            image_ids=image_ids,
             repository_id=repository_id,
             web_search=web_search,
         ):

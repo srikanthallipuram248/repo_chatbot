@@ -1,9 +1,10 @@
-import time
+from __future__ import annotations
+
+import logging
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from qdrant_client import QdrantClient
-
 from qdrant_client.models import (
     Distance,
     FieldCondition,
@@ -16,234 +17,256 @@ from qdrant_client.models import (
 
 from src.core.config import settings
 
-from src.core.logging import get_logger
 
-logger = get_logger(__name__)
-
-DOCUMENT_ID = "document_id"
-WORKSPACE_ID = "workspace_id"
-UPLOADED_BY = "uploaded_by"
-REPOSITORY_ID = "repository_id"
-KNOWLEDGE_TYPE = "knowledge_type"
-FILE_TYPE = "file_type"
-EXTENSION = "extension"
-DRIVE_FILE_ID = "drive_file_id"
+logger = logging.getLogger(__name__)
 
 
 class QdrantService:
+    """
+    Generic vector-store gateway.
+
+    Used by:
+    - Documents
+    - Repositories
+    - Images
+    - Google Drive
+    - Databases
+    - Future knowledge modules
+
+    Responsibilities:
+    - Collection management
+    - Vector upsert
+    - Vector search
+    - Metadata filtering
+    - Health checks
+    - Vector deletion
+
+    The search implementation supports both:
+    - Newer Qdrant clients using query_points()
+    - Older Qdrant clients using search()
+    """
 
     _client: QdrantClient | None = None
-    _collection_initialized = False
 
-    """
-    Enterprise Qdrant Service
+    # =========================================================
+    # Initialization
+    # =========================================================
 
-    Responsibilities
-    ----------------
-    • Collection management
-    • Vector insertion
-    • Bulk insertion
-    • Hybrid vector search
-    • Metadata filtering
-    • Document deletion
-    """
+    def __init__(self) -> None:
+        self.collection_name = (
+            settings.qdrant.QDRANT_COLLECTION
+        )
 
-    def __init__(self):
+        self.dimension = (
+            settings.qdrant.EMBEDDING_DIMENSION
+        )
 
-        self.collection_name = settings.qdrant.QDRANT_COLLECTION
-
-        print("\n******** USING QDRANT SERVICE ********")
-        print(__file__)
-        print("Collection:", self.collection_name)
-        print("*************************************\n")
-
-        self.embedding_dimension = settings.qdrant.EMBEDDING_DIMENSION
-
-        self.default_score_threshold = getattr(
+        self.threshold = getattr(
             settings.qdrant,
             "SEARCH_SCORE_THRESHOLD",
-            0.4,
+            0.0,
         )
 
-        storage_path = Path(settings.qdrant.QDRANT_STORAGE_PATH)
+        self.client = self._get_client()
 
-        storage_path.mkdir(
-            parents=True,
-            exist_ok=True,
+        self._ensure_collection()
+
+    # =========================================================
+    # Client
+    # =========================================================
+
+    @classmethod
+    def _get_client(
+        cls,
+    ) -> QdrantClient:
+        """
+        Create one shared Qdrant client.
+
+        Development:
+            Uses local Qdrant storage.
+
+        Production:
+            Can use QDRANT_URL when configured.
+        """
+
+        if cls._client is not None:
+            return cls._client
+
+        qdrant_url = getattr(
+            settings.qdrant,
+            "QDRANT_URL",
+            None,
         )
 
-        if QdrantService._client is None:
+        qdrant_api_key = getattr(
+            settings.qdrant,
+            "QDRANT_API_KEY",
+            None,
+        )
 
-            QdrantService._client = QdrantClient(
-                path=str(storage_path),
+        if qdrant_url:
+            logger.info(
+                "Connecting to Qdrant server: %s",
+                qdrant_url,
             )
 
-        self.client = QdrantService._client
-
-        logger.debug("Qdrant client initialized.")
-
-        if not QdrantService._collection_initialized:
-
-            self.create_collection()
-
-            QdrantService._collection_initialized = True
-
-    # ==========================================================
-    # Collection Management
-    # ==========================================================
-
-    def create_collection(self) -> None:
-
-        collections = self.client.get_collections()
-
-        collection_names = [collection.name for collection in collections.collections]
-
-        if self.collection_name in collection_names:
-
-            info = self.client.get_collection(self.collection_name)
-
-            vectors = info.config.params.vectors
-
-            if vectors is None:
-                current_dimension = None
-            else:
-                current_dimension = vectors.size
-
-            if current_dimension == self.embedding_dimension:
-                return
-
-            logger.warning(
-                "Embedding dimension changed. " "Recreating collection '%s'.",
-                self.collection_name,
+            cls._client = QdrantClient(
+                url=qdrant_url,
+                api_key=qdrant_api_key,
             )
 
-            self.client.delete_collection(self.collection_name)
+        else:
+            path = Path(
+                settings.qdrant.QDRANT_STORAGE_PATH
+            )
 
+            path.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+
+            logger.info(
+                "Using local Qdrant storage: %s",
+                path,
+            )
+
+            cls._client = QdrantClient(
+                path=str(path),
+            )
+
+        return cls._client
+
+    # =========================================================
+    # Collection
+    # =========================================================
+
+    def _ensure_collection(
+        self,
+    ) -> None:
+        collections = (
+            self.client.get_collections()
+        )
+
+        exists = any(
+            collection.name == self.collection_name
+            for collection in collections.collections
+        )
+
+        if not exists:
+            self._create_collection()
+
+        self._ensure_payload_indexes()
+
+    def _create_collection(
+        self,
+    ) -> None:
         logger.info(
-            "Creating Qdrant collection '%s'.",
+            "Creating Qdrant collection: %s",
             self.collection_name,
         )
 
         self.client.create_collection(
             collection_name=self.collection_name,
             vectors_config=VectorParams(
-                size=self.embedding_dimension,
+                size=self.dimension,
                 distance=Distance.COSINE,
             ),
         )
 
-        self._create_payload_index(DOCUMENT_ID, "integer")
-        self._create_payload_index(WORKSPACE_ID, "integer")
-        self._create_payload_index(UPLOADED_BY, "integer")
-        self._create_payload_index(REPOSITORY_ID, "keyword")
-        self._create_payload_index(KNOWLEDGE_TYPE, "keyword")
-        self._create_payload_index(FILE_TYPE, "keyword")
-        self._create_payload_index(EXTENSION, "keyword")
-        self._create_payload_index(DRIVE_FILE_ID, "keyword")
+    def _ensure_payload_indexes(
+        self,
+    ) -> None:
+        """
+        Ensure commonly filtered payload fields have indexes.
+
+        Local embedded Qdrant may report that payload indexes
+        have no effect. That warning is harmless for development.
+        """
+
+        indexes = {
+            "document_id": "integer",
+            "workspace_id": "integer",
+            "uploaded_by": "integer",
+            "repository_id": "keyword",
+            "knowledge_type": "keyword",
+            "file_type": "keyword",
+            "extension": "keyword",
+            "drive_file_id": "keyword",
+            "filename": "keyword",
+            "source_type": "keyword",
+            "source_id": "keyword",
+        }
+
+        for field, schema in indexes.items():
+            self._create_payload_index(
+                field=field,
+                schema=schema,
+            )
 
     def _create_payload_index(
         self,
-        field_name: str,
-        field_schema: str,
+        *,
+        field: str,
+        schema: str,
     ) -> None:
-        """
-        Create a payload index if it doesn't already exist.
-        """
-
         try:
-
             self.client.create_payload_index(
                 collection_name=self.collection_name,
-                field_name=field_name,
-                field_schema=field_schema,
+                field_name=field,
+                field_schema=schema,
             )
-
-        except Exception:
-
-            logger.debug(
-                "Payload index already exists: %s",
-                field_name,
-            )
-
-    def recreate_collection(self) -> None:
-
-        logger.warning(
-            "Recreating Qdrant collection '%s'.",
-            self.collection_name,
-        )
-
-        self.client.delete_collection(self.collection_name)
-
-        QdrantService._collection_initialized = False
-
-        self.create_collection()
-
-        QdrantService._collection_initialized = True
-
-    # ==========================================================
-    # Health
-    # ==========================================================
-
-    def health_check(self) -> bool:
-
-        try:
-
-            self.client.get_collections()
-
-            logger.debug("Qdrant health check passed.")
-
-            return True
 
         except Exception as exc:
-
-            logger.exception(
-                "Qdrant health check failed: %s",
+            logger.debug(
+                "Payload index already exists or "
+                "could not be created: field=%s error=%s",
+                field,
                 exc,
             )
 
+    # =========================================================
+    # Health
+    # =========================================================
+
+    def health_check(
+        self,
+    ) -> bool:
+        try:
+            self.client.get_collections()
+            return True
+
+        except Exception:
+            logger.exception(
+                "Qdrant health check failed."
+            )
             return False
 
-    # ==========================================================
-    # Insert One
-    # ==========================================================
+    # =========================================================
+    # Write
+    # =========================================================
 
     def upsert_chunk(
         self,
         *,
-        chunk_id: int,
+        chunk_id: str | int,
         embedding: list[float],
         payload: dict[str, Any],
     ) -> None:
 
-        if len(embedding) != self.embedding_dimension:
-            raise ValueError(
-                f"Invalid embedding dimension. "
-                f"Expected {self.embedding_dimension}, "
-                f"got {len(embedding)}."
-            )
+        self._validate_vector(
+            embedding
+        )
 
-        try:
-
-            self.client.upsert(
-                collection_name=self.collection_name,
-                points=[
-                    PointStruct(
-                        id=str(chunk_id),
-                        vector=embedding,
-                        payload=payload,
-                    )
-                ],
-            )
-
-        except Exception:
-
-            logger.exception("Failed to insert vectors into Qdrant.")
-
-            raise
-
-    # ==========================================================
-    # Bulk Insert
-    # ==========================================================
+        self.client.upsert(
+            collection_name=self.collection_name,
+            points=[
+                PointStruct(
+                    id=str(chunk_id),
+                    vector=embedding,
+                    payload=payload,
+                )
+            ],
+        )
 
     def upsert_chunks(
         self,
@@ -254,31 +277,37 @@ class QdrantService:
         if not chunks:
             return 0
 
+        if batch_size <= 0:
+            raise ValueError(
+                "batch_size must be greater than zero."
+            )
+
         points: list[PointStruct] = []
 
         for chunk in chunks:
+            embedding = chunk.get(
+                "embedding"
+            )
 
-            embedding = chunk["embedding"]
-
-            if len(embedding) != self.embedding_dimension:
+            if not embedding:
                 raise ValueError(
-                    f"Invalid embedding dimension. "
-                    f"Expected {self.embedding_dimension}, "
-                    f"got {len(embedding)}."
+                    "Every chunk must contain an embedding."
                 )
 
-            point_id = str(chunk["chunk_id"])
-
-            print("\n========== QDRANT POINT ==========")
-            print("Point ID :", point_id)
-            print("Type     :", type(chunk["chunk_id"]))
-            print("=================================\n")
+            self._validate_vector(
+                embedding
+            )
 
             points.append(
                 PointStruct(
-                    id=point_id,
+                    id=str(
+                        chunk["chunk_id"]
+                    ),
                     vector=embedding,
-                    payload=chunk["payload"],
+                    payload=chunk.get(
+                        "payload",
+                        {},
+                    ),
                 )
             )
 
@@ -287,455 +316,397 @@ class QdrantService:
             len(points),
             batch_size,
         ):
+            batch = points[
+                start : start + batch_size
+            ]
 
             self.client.upsert(
                 collection_name=self.collection_name,
-                points=points[start : start + batch_size],
+                points=batch,
             )
 
-            print("\n========== UPSERT ==========")
-            print("Batch Size :", len(points[start : start + batch_size]))
+        logger.info(
+            "Qdrant upsert completed | "
+            "collection=%s vectors=%d",
+            self.collection_name,
+            len(points),
+        )
 
-            sample = points[start].payload
-
-            print("Repository :", sample.get("repository_id"))
-            print("Knowledge  :", sample.get("knowledge_type"))
-            print("Filename   :", sample.get("filename"))
-
-            count = self.client.count(
-                collection_name=self.collection_name,
-                exact=True,
-            ).count
-
-            print("Total Qdrant Points :", count)
-            print("================================\n")
-
-            count = self.client.count(
-                collection_name=self.collection_name,
-                exact=True,
-            ).count
-
-            print("Qdrant count after upsert:", count)
-
-            logger.info(
-                "Inserted %d vectors into Qdrant.",
-                len(points[start : start + batch_size]),
-            )
         return len(points)
 
-    # ==========================================================
+    # =========================================================
     # Search
-    # ==========================================================
+    # =========================================================
 
     def search_vectors(
         self,
         *,
         embedding: list[float],
-        limit: int = 50,
-        score_threshold: Optional[float] = None,
-        filters: Optional[dict[str, Any]] = None,
+        limit: int = 20,
+        score_threshold: float | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
+        """
+        Search vectors with optional metadata filters.
 
-        if len(embedding) != self.embedding_dimension:
-            raise ValueError(
-                f"Invalid embedding dimension. "
-                f"Expected {self.embedding_dimension}, "
-                f"got {len(embedding)}."
-            )
+        Supports both Qdrant client APIs:
 
-        threshold = (
-            score_threshold
-            if score_threshold is not None
-            else self.default_score_threshold
+        Newer clients:
+            client.query_points(...)
+
+        Older clients:
+            client.search(...)
+
+        Example filters:
+
+            {
+                "document_id": [10, 20],
+                "knowledge_type": "document"
+            }
+
+        Multiple values use OR semantics within a field.
+
+        Different fields use AND semantics.
+        """
+
+        self._validate_vector(
+            embedding
         )
 
-        print("\n========== QDRANT DEBUG ==========")
-        print("Client Type:", type(self.client))
-        print("Has query_points:", hasattr(self.client, "query_points"))
-        print("Collection:", self.collection_name)
-        print("=================================\n")
+        if limit <= 0:
+            return []
 
-        must_conditions = []
+        threshold = (
+            self.threshold
+            if score_threshold is None
+            else score_threshold
+        )
 
-        if filters:
-
-            document_ids = filters.get("document_ids")
-
-            if document_ids:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=DOCUMENT_ID,
-                        match=MatchAny(any=document_ids),
-                    )
-                )
-
-            workspace_id = filters.get("workspace_id")
-
-            if workspace_id is not None:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=WORKSPACE_ID,
-                        match=MatchValue(value=workspace_id),
-                    )
-                )
-
-            uploaded_by = filters.get("uploaded_by")
-
-            if uploaded_by is not None:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=UPLOADED_BY,
-                        match=MatchValue(value=uploaded_by),
-                    )
-                )
-
-            repository_id = filters.get("repository_id")
-
-            if repository_id is not None:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=REPOSITORY_ID,
-                        match=MatchValue(
-                            value=str(repository_id),
-                        ),
-                    )
-                )
-
-            knowledge_type = filters.get("knowledge_type")
-
-            if isinstance(
-                knowledge_type,
-                list,
-            ):
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=KNOWLEDGE_TYPE,
-                        match=MatchAny(
-                            any=knowledge_type,
-                        ),
-                    )
-                )
-
-            elif knowledge_type:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=KNOWLEDGE_TYPE,
-                        match=MatchValue(
-                            value=knowledge_type,
-                        ),
-                    )
-                )
-
-            file_type = filters.get("file_type")
-
-            if file_type:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=FILE_TYPE,
-                        match=MatchValue(
-                            value=file_type,
-                        ),
-                    )
-                )
-
-            extension = filters.get("extension")
-
-            if extension:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=EXTENSION,
-                        match=MatchValue(
-                            value=extension,
-                        ),
-                    )
-                )
-
-            filename = filters.get("filename")
-
-            if filename:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key="filename",
-                        match=MatchValue(
-                            value=filename,
-                        ),
-                    )
-                )
-
-            title = filters.get("title")
-
-            if title:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key="title",
-                        match=MatchValue(
-                            value=title,
-                        ),
-                    )
-                )
-
-            drive_file_id = filters.get("drive_file_id")
-
-            if drive_file_id:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key=DRIVE_FILE_ID,
-                        match=MatchValue(
-                            value=drive_file_id,
-                        ),
-                    )
-                )
-
-            sql_database_id = filters.get("sql_database_id")
-
-            if sql_database_id:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key="sql_database_id",
-                        match=MatchValue(
-                            value=sql_database_id,
-                        ),
-                    )
-                )
-
-            report_id = filters.get("report_id")
-
-            if report_id:
-
-                must_conditions.append(
-                    FieldCondition(
-                        key="report_id",
-                        match=MatchValue(
-                            value=report_id,
-                        ),
-                    )
-                )
-
-        if filters:
-
-            logger.info(
-                "Applying Qdrant Filters: %s",
-                filters,
-            )
-
-        query_filter = Filter(must=must_conditions) if must_conditions else None
+        query_filter = self._build_filter(
+            filters or {}
+        )
 
         logger.debug(
-            "Searching collection '%s' | limit=%d threshold=%.2f",
+            "Qdrant vector search started | "
+            "collection=%s limit=%d threshold=%s filters=%s",
             self.collection_name,
             limit,
             threshold,
+            filters,
         )
 
-        started = time.perf_counter()
+        try:
+            results = self._search_compatible(
+                embedding=embedding,
+                limit=limit,
+                score_threshold=threshold,
+                query_filter=query_filter,
+            )
+            
+            logger.info(
+                "Qdrant search results | count=%d | top_scores=%s",
+                len(results),
+                [
+                    round(float(getattr(point, "score", 0.0)), 4)
+                    for point in results[:10]
+                ],
+            )
+
+        except Exception:
+            logger.exception(
+                "Qdrant vector search failed | "
+                "collection=%s",
+                self.collection_name,
+            )
+            raise
 
         logger.info(
-            "Vector search completed in %.2f ms",
-            (time.perf_counter() - started) * 1000,
+            "Qdrant search completed | "
+            "collection=%s results=%d filters=%s",
+            self.collection_name,
+            len(results),
+            filters,
+        )
+        
+        logger.info(
+            "Qdrant search results | count=%d | top_scores=%s",
+            len(results),
+            [
+                round(float(getattr(point, "score", 0.0)), 4)
+                for point in results[:10]
+            ],
         )
 
-        if hasattr(self.client, "query_points"):
-            try:
-                print("Using query_points()")
+        return [
+            self._result(point)
+            for point in results
+        ]
 
-                print("\n========== SEARCH FILTER ==========")
-                print(filters)
-                print("===================================\n")
+    # =========================================================
+    # Compatible Search
+    # =========================================================
 
-                results = self.client.query_points(
-                    collection_name=self.collection_name,
-                    query=embedding,
-                    query_filter=query_filter,
-                    limit=limit,
-                ).points
+    def _search_compatible(
+        self,
+        *,
+        embedding: list[float],
+        limit: int,
+        score_threshold: float,
+        query_filter: Filter | None,
+    ) -> list[Any]:
+        """
+        Use the Qdrant API available in the installed client.
 
-                print("\n========== SEARCH RESULTS ==========")
-                print("Results :", len(results))
+        This prevents the application from breaking when the
+        Qdrant Python package version differs between development
+        and production.
+        """
 
-                for item in results:
-                    print(item.payload)
+        # -----------------------------------------------------
+        # New Qdrant API
+        # -----------------------------------------------------
 
-                print("====================================\n")
+        query_points = getattr(
+            self.client,
+            "query_points",
+            None,
+        )
 
-                print("Raw Results:", len(results))
+        if callable(query_points):
+            logger.debug(
+                "Using Qdrant query_points() API."
+            )
 
-                count = self.client.count(
-                    collection_name=self.collection_name,
-                    exact=True,
-                ).count
-
-                print("Total Points:", count)
-
-                print("\n========== QDRANT ==========")
-                print("Collection :", self.collection_name)
-                print("Total Points :", count)
-                print("============================\n")
-
-                logger.info("=" * 80)
-                logger.info("RAW QDRANT RESULTS: %d", len(results))
-
-                for point in results:
-                    logger.info(
-                        "score=%.4f document=%s chunk=%s",
-                        point.score,
-                        (point.payload or {}).get("document_id"),
-                        (point.payload or {}).get("chunk_id"),
-                    )
-
-                logger.info("=" * 80)
-
-            except Exception:
-                logger.exception("Vector search failed.")
-                raise
-        else:
-
-            print("Using search()")
-
-            results = self.client.search(
+            response = query_points(
                 collection_name=self.collection_name,
-                query_vector=embedding,
+                query=embedding,
                 query_filter=query_filter,
                 limit=limit,
+                score_threshold=score_threshold,
             )
 
-            print("Raw Results:", len(results))
-
-            count = self.client.count(
-                collection_name=self.collection_name,
-                exact=True,
-            ).count
-
-            print("Total Points:", count)
-
-        results = [item for item in results if item.score >= threshold]
-
-        logger.debug(
-            "Retrieved %d vectors.",
-            len(results),
-        )
-
-        response = []
-
-        for item in results:
-            payload = item.payload or {}
-
-            response.append(
-                {
-                    "vector_score": float(item.score),
-                    "document_id": payload.get(DOCUMENT_ID),
-                    "repository_id": payload.get(REPOSITORY_ID),
-                    "drive_file_id": payload.get(DRIVE_FILE_ID),
-                    "chunk_id": payload.get("chunk_id"),
-                    "chunk_index": payload.get("chunk_index"),
-                    "title": payload.get("title"),
-                    "filename": payload.get("filename"),
-                    "page_number": payload.get("page_number"),
-                    "uploaded_by": payload.get(UPLOADED_BY),
-                    "workspace_id": payload.get(WORKSPACE_ID),
-                    "knowledge_type": payload.get(
-                        KNOWLEDGE_TYPE,
-                        "document",
-                    ),
-                    "file_type": payload.get(FILE_TYPE),
-                    "extension": payload.get(EXTENSION),
-                    "token_count": payload.get("token_count"),
-                    "character_count": payload.get("character_count"),
-                    "text": payload.get("text"),
-                    "ocr_text": payload.get("ocr_text"),
-                    "image_summary": payload.get("image_summary"),
-                    "caption": payload.get("caption"),
-                    "objects": payload.get("objects", []),
-                    "processing_status": payload.get(
-                        "processing_status",
-                    ),
-                    "embedding_model": payload.get(
-                        "embedding_model",
-                    ),
-                    "schema_version": payload.get(
-                        "schema_version",
-                    ),
-                    "score": float(item.score),
-                    "reranker_score": payload.get(
-                        "reranker_score",
-                    ),
-                }
-            )
-
-        knowledge_stats: dict[str, int] = {}
-
-        for item in response:
-
-            knowledge = item.get(
-                "knowledge_type",
-                "document",
-            )
-
-            knowledge_stats[knowledge] = (
-                knowledge_stats.get(
-                    knowledge,
-                    0,
+            return list(
+                getattr(
+                    response,
+                    "points",
+                    [],
                 )
-                + 1
             )
 
-        logger.info(
-            "Knowledge Distribution: %s",
-            knowledge_stats,
+        # -----------------------------------------------------
+        # Legacy Qdrant API
+        # -----------------------------------------------------
+
+        search = getattr(
+            self.client,
+            "search",
+            None,
         )
 
-        return response
+        if callable(search):
+            logger.debug(
+                "Using legacy Qdrant search() API."
+            )
 
-    # ==========================================================
-    # Delete Document
-    # ==========================================================
+            kwargs: dict[str, Any] = {
+                "collection_name": self.collection_name,
+                "query_vector": embedding,
+                "limit": limit,
+            }
+
+            if query_filter is not None:
+                kwargs["query_filter"] = query_filter
+
+            if score_threshold is not None:
+                kwargs["score_threshold"] = (
+                    score_threshold
+                )
+
+            return list(
+                search(**kwargs)
+            )
+
+        raise RuntimeError(
+            "Installed QdrantClient does not expose "
+            "either query_points() or search(). "
+            "Please check the installed qdrant-client version."
+        )
+
+    # =========================================================
+    # Filters
+    # =========================================================
+
+    @staticmethod
+    def _build_filter(
+        filters: dict[str, Any],
+    ) -> Filter | None:
+        """
+        Convert generic application filters into Qdrant filters.
+
+        Example:
+
+            {
+                "document_id": [1, 2, 3],
+                "repository_id": "repo-123"
+            }
+
+        becomes:
+
+            document_id IN [1, 2, 3]
+            AND repository_id = "repo-123"
+        """
+
+        conditions: list[
+            FieldCondition
+        ] = []
+
+        for field, value in filters.items():
+
+            if value is None:
+                continue
+
+            # -------------------------------------------------
+            # Multiple values
+            # -------------------------------------------------
+
+            if isinstance(
+                value,
+                (list, tuple, set),
+            ):
+                values = list(value)
+
+                if not values:
+                    continue
+
+                conditions.append(
+                    FieldCondition(
+                        key=field,
+                        match=MatchAny(
+                            any=values
+                        ),
+                    )
+                )
+
+                continue
+
+            # -------------------------------------------------
+            # Single value
+            # -------------------------------------------------
+
+            conditions.append(
+                FieldCondition(
+                    key=field,
+                    match=MatchValue(
+                        value=value
+                    ),
+                )
+            )
+
+        if not conditions:
+            return None
+
+        return Filter(
+            must=conditions
+        )
+
+    # =========================================================
+    # Result Mapping
+    # =========================================================
+
+    @staticmethod
+    def _result(
+        point: Any,
+    ) -> dict[str, Any]:
+        """
+        Convert Qdrant result into the application's
+        standard retrieval document.
+
+        IMPORTANT:
+        vector_score is preserved because the hybrid
+        search layer consumes it.
+        """
+
+        payload = dict(
+            getattr(
+                point,
+                "payload",
+                None,
+            )
+            or {}
+        )
+
+        raw_score = getattr(
+            point,
+            "score",
+            0.0,
+        )
+
+        try:
+            score = float(
+                raw_score or 0.0
+            )
+        except (
+            TypeError,
+            ValueError,
+        ):
+            score = 0.0
+
+        return {
+            **payload,
+
+            # Generic score
+            "score": score,
+
+            # Explicit vector score consumed by
+            # HybridSearchService
+            "vector_score": score,
+        }
+
+    # =========================================================
+    # Delete
+    # =========================================================
 
     def delete_document_vectors(
         self,
         document_id: int,
     ) -> None:
 
-        logger.info(
-            "Deleting vectors for document %d",
-            document_id,
-        )
-
         self.client.delete(
             collection_name=self.collection_name,
             points_selector=Filter(
                 must=[
                     FieldCondition(
-                        key=DOCUMENT_ID,
+                        key="document_id",
                         match=MatchValue(
-                            value=document_id,
+                            value=document_id
                         ),
                     )
                 ]
             ),
         )
 
-    # ==========================================================
-    # Delete Collection
-    # ==========================================================
-
-    def delete_collection(self) -> None:
-
-        logger.warning(
-            "Deleting Qdrant collection '%s'.",
-            self.collection_name,
+        logger.info(
+            "Qdrant vectors deleted | document=%s",
+            document_id,
         )
 
-        self.client.delete_collection(self.collection_name)
+    # =========================================================
+    # Validation
+    # =========================================================
 
-        QdrantService._collection_initialized = False
+    def _validate_vector(
+        self,
+        embedding: list[float],
+    ) -> None:
+
+        if not embedding:
+            raise ValueError(
+                "Embedding cannot be empty."
+            )
+
+        if len(embedding) != self.dimension:
+            raise ValueError(
+                "Invalid embedding dimension: "
+                f"expected={self.dimension}, "
+                f"actual={len(embedding)}"
+            )

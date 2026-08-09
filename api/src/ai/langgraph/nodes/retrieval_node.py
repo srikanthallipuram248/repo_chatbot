@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from src.ai.langgraph.state import GraphState
-from src.ai.tools.document_search_tool import (
-    DocumentSearchTool,
-)
+from src.ai.retrieval.context_builder import ContextBuilder
+from src.ai.retrieval.retrieval_service import RetrievalService
 from src.core.logging import get_logger
 
 logger = get_logger(__name__)
@@ -13,20 +13,23 @@ logger = get_logger(__name__)
 
 class RetrievalNode:
     """
-    Enterprise Retrieval Node.
+    Thin LangGraph adapter for enterprise retrieval.
 
-    Responsibilities
-    ----------------
-    1. Retrieve relevant enterprise knowledge.
-    2. Build retrieval context.
-    3. Store retrieved sources.
-    4. Collect retrieval metadata.
+    Retrieval logic lives in RetrievalService.
+    This node only:
+        1. calls RetrievalService
+        2. converts the result into GraphState
     """
 
-    _tool = DocumentSearchTool()
-
-    def __init__(self):
-        self.tool = self._tool
+    def __init__(
+        self,
+        retrieval_service: RetrievalService,
+        context_builder: ContextBuilder | None = None,
+    ) -> None:
+        self.retrieval_service = retrieval_service
+        self.context_builder = (
+            context_builder or ContextBuilder()
+        )
 
     async def __call__(
         self,
@@ -34,130 +37,98 @@ class RetrievalNode:
     ) -> GraphState:
 
         question = (
-            state.get("question", "")
+            str(state.get("question") or "")
             .strip()
         )
 
         if not question:
-
             logger.warning(
                 "Retrieval skipped: empty question."
             )
-
             return state
 
-        logger.info(
-            "Starting document retrieval."
+        user_id = state.get("user_id")
+
+        conversation_id = state.get(
+            "conversation_id"
         )
+
+        if user_id is None:
+            raise ValueError(
+                "Retrieval requires user_id."
+            )
+
+        if not conversation_id:
+            raise ValueError(
+                "Retrieval requires conversation_id."
+            )
 
         started = time.perf_counter()
 
         try:
-
-            result = await self.tool.execute(
-                query=question,
+            result = await self.retrieval_service.retrieve(
+                question=question,
+                intent=state.get("intent"),
+                user_id=user_id,
+                conversation_id=conversation_id,
                 document_ids=state.get(
-                    "document_ids",
+                    "document_ids"
+                ),
+                repository_id=state.get(
+                    "repository_id"
                 ),
             )
+
+            documents = getattr(
+                result,
+                "documents",
+                [],
+            )
+
+            context = "\n\n".join(
+                result.context
+            )
+
+            sources = result.sources
+
+            elapsed = (
+                time.perf_counter() - started
+            )
+
+            metadata = dict(
+                state.get("metadata") or {}
+            )
+
+            metadata.update(
+                {
+                    "retrieval_time": round(
+                        elapsed,
+                        3,
+                    ),
+                    "documents_found": bool(
+                        result.context
+                    ),
+                    "retrieved_documents": len(
+                        result.context
+                    ),
+                    "source_count": len(
+                        sources
+                    ),
+                    "retrieval": result.metadata,
+                }
+            )
+
+            state["context"] = context
+            state["sources"] = sources
+            state["documents_found"] = bool(
+                result.context
+            )
+            state["metadata"] = metadata
+
+            return state
 
         except Exception:
-
             logger.exception(
-                "Document retrieval failed."
+                "Enterprise retrieval failed."
             )
-
             raise
-
-        retrieval_time = (
-            time.perf_counter() - started
-        )
-
-        # -------------------------------------------------
-        # Extract Results
-        # -------------------------------------------------
-
-        context = result.get(
-            "context",
-            "",
-        )
-
-        sources = result.get(
-            "sources",
-            [],
-        )
-
-        documents = result.get(
-            "documents",
-            [],
-        )
-
-        statistics = result.get(
-            "statistics",
-            {},
-        )
-
-        # -------------------------------------------------
-        # Logging
-        # -------------------------------------------------
-
-        logger.info(
-            (
-                "Retrieval completed | "
-                "documents=%d "
-                "sources=%d "
-                "context=%d chars "
-                "time=%.2f ms"
-            ),
-            len(documents),
-            len(sources),
-            len(context),
-            retrieval_time * 1000,
-        )
-
-        # -------------------------------------------------
-        # Update Graph State
-        # -------------------------------------------------
-
-        state["context"] = context
-
-        state["sources"] = sources
-
-        state["documents_found"] = bool(
-            documents
-        )
-
-        # -------------------------------------------------
-        # Metadata
-        # -------------------------------------------------
-
-        metadata = state.get(
-            "metadata",
-            {},
-        )
-
-        metadata.update(
-            {
-                "retrieval_time": round(
-                    retrieval_time,
-                    3,
-                ),
-                "retrieved_documents": len(
-                    documents,
-                ),
-                "documents_found": bool(
-                    documents,
-                ),
-                "context_characters": len(
-                    context,
-                ),
-                "source_count": len(
-                    sources,
-                ),
-                "retrieval_statistics": statistics,
-            }
-        )
-
-        state["metadata"] = metadata
-
-        return state

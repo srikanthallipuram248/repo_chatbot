@@ -23,7 +23,6 @@ export type AIResponseType =
   | "image"
   | "dashboard";
 
-
 /* =========================================================
    MESSAGE STATUS
 ========================================================= */
@@ -48,9 +47,35 @@ export interface ChatSource {
     | "image"
     | "web";
 
-  document_id?: string;
+  /*
+   * Document identity
+   */
 
-  chunk_id?: string;
+  document_id?: string | number;
+
+  chunk_id?: string | number;
+
+  /*
+   * Repository identity
+   */
+
+  repository_id?: string;
+
+  /*
+   * Google Drive identity
+   */
+
+  drive_file_id?: string;
+
+  /*
+   * Generic file identity
+   */
+
+  file_id?: string | number;
+
+  /*
+   * Display information
+   */
 
   filename?: string;
 
@@ -60,17 +85,46 @@ export interface ChatSource {
 
   page_number?: number;
 
+  /*
+   * Retrieval score
+   */
+
   score?: number;
 
+  /*
+   * External source
+   */
+
   url?: string;
+
+  /*
+   * File information
+   */
 
   mime_type?: string;
 
   size?: number;
 
+  /*
+   * Image information
+   */
+
   thumbnail?: string;
 
   preview_url?: string;
+
+  /*
+   * Optional source metadata.
+   *
+   * Keeping this flexible allows backend source
+   * providers to expose additional information without
+   * breaking the frontend.
+   */
+
+  metadata?: Record<
+    string,
+    unknown
+  >;
 }
 
 /* =========================================================
@@ -95,6 +149,7 @@ export interface ChatMetric {
     | "blue"
     | "amber"
     | "red";
+
   icon?: string;
 
   description?: string;
@@ -130,7 +185,10 @@ export interface ChatVisualization {
 
   data: ChartDataPoint[];
 
-  options?: Record<string, unknown>;
+  options?: Record<
+    string,
+    unknown
+  >;
 
   height?: number;
 
@@ -159,6 +217,7 @@ export interface ChatAction {
     | "visualization"
     | "regenerate"
     | "speak";
+
   disabled?: boolean;
 
   tooltip?: string;
@@ -241,9 +300,9 @@ export interface ChatMessage {
 
   message_metadata?: MessageMetadata;
 
-  /* =========================================================
+  /* =======================================================
      AI UI
-  ========================================================= */
+  ======================================================= */
 
   summary?: string;
 
@@ -358,8 +417,6 @@ export interface MessageMetadata {
       | "bitbucket"
       | "azure";
   };
-
-  [key: string]: unknown;
 }
 
 /* =========================================================
@@ -505,6 +562,10 @@ export interface ChatStreamEventMap {
     detail?: string;
   };
 }
+
+/* =========================================================
+   STREAM EVENT NAME
+========================================================= */
 
 export type ChatStreamEventName =
   keyof ChatStreamEventMap;

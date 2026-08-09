@@ -1,42 +1,47 @@
 """
-Enterprise Document Processing Service
+Enterprise Document Processing Orchestrator.
 
-Pipeline
+Generic ingestion pipeline:
 
-Document
-    │
-    ▼
-Extract Text
-    │
-    ▼
-Clean Text
-    │
-    ▼
-Chunk Text
-    │
-    ▼
-Generate Embeddings
-    │
-    ▼
-Save Chunks
-    │
-    ▼
-Index Qdrant
-    │
-    ▼
-READY
+    Document
+        ↓
+    Validate
+        ↓
+    Extract text
+        ↓
+    Clean text
+        ↓
+    Chunk
+        ↓
+    Generate embeddings
+        ↓
+    Store chunks in PostgreSQL
+        ↓
+    Index vectors in Qdrant
+        ↓
+    READY
+
+This processor is intentionally file-type agnostic.
+
+TextExtractor owns file-format handling.
+ChunkingService owns chunk generation.
+IndexingService owns embeddings and vector indexing.
+
+The same pipeline is used for:
+    - uploaded documents
+    - Google Drive imported documents
+    - future document sources
 """
 
 from __future__ import annotations
 
 import logging
 from pathlib import Path
-from sqlalchemy.orm import Session
 from typing import Any
 
-from src.modules.documents.enums.document_status import (
-    DocumentStatus,
-)
+from sqlalchemy.orm import Session
+
+from src.modules.documents.enums.document_status import DocumentStatus
 from src.modules.documents.repositories.document_repository import (
     DocumentRepository,
 )
@@ -53,12 +58,28 @@ from src.modules.documents.services.text_extractor import (
     TextExtractor,
 )
 
+
 logger = logging.getLogger(__name__)
 
 
 class DocumentProcessor:
     """
-    Orchestrates the complete document ingestion pipeline.
+    Generic document ingestion orchestrator.
+
+    Responsibilities
+    ----------------
+    1. Load document
+    2. Validate source file
+    3. Mark document as PROCESSING
+    4. Extract text
+    5. Clean extracted text
+    6. Generate chunks
+    7. Generate embeddings
+    8. Persist chunks
+    9. Index chunks in Qdrant
+    10. Mark document READY
+
+    This class contains NO file-specific or question-specific logic.
     """
 
     def __init__(
@@ -66,28 +87,32 @@ class DocumentProcessor:
         db: Session,
     ) -> None:
 
-        self.db = db
-
         self.repository = DocumentRepository(db)
 
         self.extractor = TextExtractor()
-
-        # Future Vision Service
-        # self.vision_service = VisionService()
-        
         self.cleaner = TextCleaner()
-
         self.chunker = ChunkingService()
-
         self.indexer = IndexingService(db)
+
+    # ==========================================================
+    # PUBLIC API
+    # ==========================================================
 
     async def process_document(
         self,
         document_id: int,
     ) -> None:
+        """
+        Process one document from storage through vector indexing.
+
+        This method is safe to use for:
+            - normal uploads
+            - Google Drive imports
+            - future external sources
+        """
 
         logger.info(
-            "Starting processing for document %s",
+            "Document processing started | document_id=%s",
             document_id,
         )
 
@@ -96,185 +121,183 @@ class DocumentProcessor:
         )
 
         if document is None:
-
-            logger.error(
-                "Document %s not found.",
-                document_id,
+            raise ValueError(
+                f"Document {document_id} not found."
             )
-
-            return
 
         try:
+            # --------------------------------------------------
+            # 1. Validate document source
+            # --------------------------------------------------
 
-            # =====================================================
-            # Mark Processing
-            # =====================================================
-
-            document.processing_status = (
-                DocumentStatus.PROCESSING.value
+            file_path = self._validate_document(
+                document
             )
-
-            document.processing_error = None
-
-            self.repository.update(document)
-
-            # =====================================================
-            # Extract Knowledge
-            # =====================================================
-
-            knowledge_metadata: dict[str, Any] = {}
-
-            if self._is_image(document.file_path):
-
-                logger.info(
-                    "Image detected. Extracting knowledge..."
-                )
-
-                image_info = self.extractor.extract_image_information(
-                    Path(document.file_path)
-                )
-
-                raw_text = image_info.get(
-                    "ocr_text",
-                    "",
-                )
-
-                knowledge_metadata = {
-                    "knowledge_type": "image",
-                    "ocr_text": raw_text,
-                    "image_summary": image_info.get(
-                        "image_summary",
-                        "",
-                    ),
-                    "caption": image_info.get(
-                        "caption",
-                        "",
-                    ),
-                    "objects": image_info.get(
-                        "objects",
-                        [],
-                    ),
-                }
-
-            else:
-
-                raw_text = self.extractor.extract(
-                    document.file_path
-                )
-
-                knowledge_metadata = {
-                    "knowledge_type": "document",
-                }
-
-            # =====================================================
-            # Clean Text
-            # =====================================================
-
-            cleaned_text = self.cleaner.clean(
-                raw_text
-            )
-
-            if not cleaned_text:
-
-                logger.warning(
-                    "No readable text found in document %s",
-                    document.id,
-                )
-
-                document.processing_status = (
-                    DocumentStatus.READY.value
-                )
-
-                document.processing_error = (
-                    "No readable text detected."
-                )
-
-                document.extracted_text = ""
-
-                document.total_chunks = 0
-
-                self.repository.update(document)
-
-                return
-
-            # =====================================================
-            # Chunk Text
-            # =====================================================
-
-            chunks = self.chunker.chunk(
-                text=cleaned_text,
-            )
-
-            if not chunks:
-
-                raise ValueError(
-                    "No chunks were generated from the document."
-                )
 
             logger.info(
-                "Generated %d chunks for document %s",
-                len(chunks),
+                "Document source validated | "
+                "document_id=%s path=%s",
+                document.id,
+                file_path,
+            )
+
+            # --------------------------------------------------
+            # 2. Mark PROCESSING
+            # --------------------------------------------------
+
+            self._mark_processing(
+                document
+            )
+
+            # --------------------------------------------------
+            # 3. Extract
+            # --------------------------------------------------
+
+            logger.info(
+                "Extracting document text | document_id=%s",
                 document.id,
             )
 
-            # =====================================================
-            # Save Metadata
-            # =====================================================
-
-            document.extracted_text = cleaned_text
-            
-            document.knowledge_type = knowledge_metadata.get(
-                "knowledge_type",
-                "document",
+            extracted_text = self.extractor.extract(
+                str(file_path)
             )
 
-            logger.info(
-                "Knowledge Type : %s",
-                knowledge_metadata.get(
-                    "knowledge_type",
-                    "document",
-                ),
-            )
+            if not isinstance(
+                extracted_text,
+                str,
+            ):
+                raise ValueError(
+                    "Text extractor returned invalid data."
+                )
 
             logger.info(
-                "Extracted Characters : %d",
+                "Text extraction completed | "
+                "document_id=%s characters=%d",
+                document.id,
+                len(extracted_text),
+            )
+
+            # --------------------------------------------------
+            # 4. Clean
+            # --------------------------------------------------
+
+            cleaned_text = self.cleaner.clean(
+                extracted_text
+            )
+
+            if not isinstance(
+                cleaned_text,
+                str,
+            ):
+                raise ValueError(
+                    "Text cleaner returned invalid data."
+                )
+
+            cleaned_text = cleaned_text.strip()
+
+            if not cleaned_text:
+                raise ValueError(
+                    "No readable text detected in document."
+                )
+
+            logger.info(
+                "Text cleaning completed | "
+                "document_id=%s characters=%d",
+                document.id,
                 len(cleaned_text),
             )
 
-            document.total_chunks = len(chunks)
+            # --------------------------------------------------
+            # 5. Chunk
+            # --------------------------------------------------
+
+            chunks = self.chunker.chunk(
+                text=cleaned_text
+            )
+
+            if not chunks:
+                raise ValueError(
+                    "No chunks were generated."
+                )
+
+            valid_chunks = [
+                chunk
+                for chunk in chunks
+                if (
+                    getattr(chunk, "text", None)
+                    and chunk.text.strip()
+                )
+            ]
+
+            if not valid_chunks:
+                raise ValueError(
+                    "Chunking produced no valid text chunks."
+                )
 
             logger.info(
-                "Generated %d chunks",
-                len(chunks),
+                "Chunking completed | "
+                "document_id=%s chunks=%d",
+                document.id,
+                len(valid_chunks),
             )
 
-            # =====================================================
-            # Index Document
-            # =====================================================
-            logger.info("Starting vector indexing...")
+            # --------------------------------------------------
+            # 6. Update document extraction information
+            # --------------------------------------------------
 
-            print("\n==============================")
-            print("DOCUMENT PROCESSOR")
-            print("Document ID:", document.id)
-            print("Chunks:", len(chunks))
-            print("Calling IndexDocument()")
-            print("==============================")
-
-            await self.indexer.index_document(
-                document=document,
-                chunks=chunks,
-                metadata=knowledge_metadata,
+            document.extracted_text = cleaned_text
+            document.total_chunks = len(
+                valid_chunks
+            )
+            document.knowledge_type = (
+                self._knowledge_type(
+                    file_path
+                )
             )
 
-            print("\n==============================")
-            print("IndexDocument() Finished")
-            print("==============================")
+            self.repository.update(
+                document
+            )
 
-            logger.info("Vector indexing completed.")
+            # --------------------------------------------------
+            # 7. Generate embeddings + index Qdrant
+            # --------------------------------------------------
 
-            # =====================================================
-            # Mark Ready
-            # =====================================================
+            logger.info(
+                "Indexing document | "
+                "document_id=%s chunks=%d",
+                document.id,
+                len(valid_chunks),
+            )
+
+            indexed_count = (
+                await self.indexer.index_document(
+                    document=document,
+                    chunks=valid_chunks,
+                    metadata={
+                        "knowledge_type": (
+                            document.knowledge_type
+                        ),
+                        "source": "document",
+                    },
+                )
+            )
+
+            if indexed_count <= 0:
+                raise ValueError(
+                    "Document indexing produced no indexed chunks."
+                )
+
+            if indexed_count != len(valid_chunks):
+                raise ValueError(
+                    "Indexed chunk count mismatch: "
+                    f"expected={len(valid_chunks)} "
+                    f"actual={indexed_count}"
+                )
+
+            # --------------------------------------------------
+            # 8. Mark READY
+            # --------------------------------------------------
 
             document.processing_status = (
                 DocumentStatus.READY.value
@@ -282,89 +305,180 @@ class DocumentProcessor:
 
             document.processing_error = None
 
-            self.repository.update(document)
+            self.repository.update(
+                document
+            )
 
             logger.info(
-                "Document %s processed successfully.",
+                "Document processing completed | "
+                "document_id=%s chunks=%d status=READY",
                 document.id,
+                indexed_count,
             )
-
-            logger.info("=" * 80)
-            logger.info("DOCUMENT PIPELINE COMPLETED")
-            logger.info("Document ID : %s", document.id)
-            logger.info("Status      : READY")
-            logger.info(
-                "Knowledge   : %s",
-                knowledge_metadata.get(
-                    "knowledge_type",
-                ),
-            )
-
-            logger.info(
-                "Chunks      : %d",
-                document.total_chunks,
-            )
-            logger.info("=" * 80)
 
         except Exception as exc:
 
-            self.db.rollback()
-
             logger.exception(
-                "Failed to process document %s",
+                "Document processing failed | "
+                "document_id=%s error=%s",
                 document_id,
+                exc,
             )
 
-            failed_document = self.repository.get_by_id(
-                document_id
+            self._mark_failed(
+                document,
+                str(exc),
             )
-
-            if failed_document:
-
-                failed_document.processing_status = (
-                    DocumentStatus.FAILED.value
-                )
-
-                failed_document.processing_error = str(
-                    exc
-                )
-
-                self.repository.update(
-                    failed_document
-                )
 
             raise
-    
-    def _is_image(
+
+    # ==========================================================
+    # VALIDATION
+    # ==========================================================
+
+    @staticmethod
+    def _validate_document(
+        document: Any,
+    ) -> Path:
+        """
+        Validate that the document has a usable local file.
+
+        Google Drive imports are expected to be downloaded
+        to local storage before this processor is called.
+        """
+
+        raw_path = getattr(
+            document,
+            "file_path",
+            None,
+        )
+
+        if not raw_path:
+            raise ValueError(
+                "Document does not contain a file path."
+            )
+
+        path = Path(
+            str(raw_path)
+        )
+
+        if not path.exists():
+            raise FileNotFoundError(
+                f"Document file does not exist: {path}"
+            )
+
+        if not path.is_file():
+            raise ValueError(
+                f"Document path is not a file: {path}"
+            )
+
+        if path.stat().st_size <= 0:
+            raise ValueError(
+                f"Document file is empty: {path}"
+            )
+
+        return path
+
+    # ==========================================================
+    # PROCESSING STATUS
+    # ==========================================================
+
+    def _mark_processing(
         self,
-        file_path: str,
-    ) -> bool:
+        document: Any,
+    ) -> None:
+        """
+        Mark document as currently being processed.
+        """
 
-        image_extensions = {
-            ".png",
-            ".jpg",
-            ".jpeg",
-            ".bmp",
-            ".gif",
-            ".webp",
-            ".tiff",
-        }
+        document.processing_status = (
+            DocumentStatus.PROCESSING.value
+        )
 
-        return (
-            Path(file_path)
-            .suffix
+        document.processing_error = None
+
+        self.repository.update(
+            document
+        )
+
+    # ==========================================================
+    # FAILED STATUS
+    # ==========================================================
+
+    def _mark_failed(
+        self,
+        document: Any,
+        error: str,
+    ) -> None:
+        """
+        Mark document as failed while preserving
+        the original processing error.
+        """
+
+        document.processing_status = (
+            DocumentStatus.FAILED.value
+        )
+
+        document.processing_error = (
+            error[:4000]
+            if error
+            else "Unknown document processing error."
+        )
+
+        try:
+            self.repository.update(
+                document
+            )
+        except Exception:
+            logger.exception(
+                "Failed to persist document failure status | "
+                "document_id=%s",
+                getattr(
+                    document,
+                    "id",
+                    None,
+                ),
+            )
+
+    # ==========================================================
+    # KNOWLEDGE TYPE
+    # ==========================================================
+
+    @staticmethod
+    def _knowledge_type(
+        file_path: Path,
+    ) -> str:
+        """
+        Determine the broad knowledge type from
+        the file extension.
+
+        This is intentionally generic and is used
+        only for retrieval metadata/routing.
+        """
+
+        extension = (
+            file_path.suffix
             .lower()
-            in image_extensions
+            .lstrip(".")
         )
 
+        if extension in {
+            "csv",
+            "xlsx",
+            "xls",
+        }:
+            return "structured"
 
-    def _is_pdf(
-        self,
-        file_path: str,
-    ) -> bool:
+        if extension in {
+            "png",
+            "jpg",
+            "jpeg",
+            "bmp",
+            "gif",
+            "webp",
+            "tif",
+            "tiff",
+        }:
+            return "image"
 
-        return (
-            Path(file_path)
-            .suffix.lower()
-            == ".pdf"
-        )
+        return "document"

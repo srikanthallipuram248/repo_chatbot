@@ -321,24 +321,37 @@ class DocumentService:
         *,
         chunk_id: int,
     ):
-
         chunk = self.chunk_repository.get_by_id(
             chunk_id,
         )
 
         if chunk is None:
-
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Chunk not found.",
             )
 
+        metadata = (
+            chunk.chunk_metadata
+            if isinstance(
+                chunk.chunk_metadata,
+                dict,
+            )
+            else {}
+        )
+
+        page = metadata.get(
+            "page_number",
+            metadata.get("page"),
+        )
+
         return {
             "document_id": chunk.document_id,
             "chunk_id": chunk.id,
-            "page": chunk.page_number,
+            "page": page,
             "chunk_index": chunk.chunk_index,
             "content": chunk.text,
+            "metadata": metadata,
         }
 
     # ==========================================================
@@ -347,9 +360,83 @@ class DocumentService:
 
     async def list_documents(
         self,
+        *,
+        user_id: int | None = None,
     ) -> list[Document]:
 
-        return self.repository.get_all()
+        return list(
+            self.repository.get_all(
+                user_id=user_id,
+            )
+        )
+
+
+    # ==========================================================
+    # Count Documents
+    # ==========================================================
+
+    async def count_documents(
+        self,
+        *,
+        user_id: int | None = None,
+    ) -> int:
+
+        return self.repository.count(
+            user_id=user_id,
+        )
+
+
+    # ==========================================================
+    # Recent Documents
+    # ==========================================================
+
+    async def get_recent_documents(
+        self,
+        *,
+        user_id: int | None = None,
+        limit: int = 10,
+    ) -> list[Document]:
+
+        return self.repository.get_recent(
+            user_id=user_id,
+            limit=limit,
+        )
+
+
+    # ==========================================================
+    # Images
+    # ==========================================================
+
+    async def get_images(
+        self,
+        *,
+        user_id: int | None = None,
+        limit: int = 50,
+    ) -> list[Document]:
+
+        return self.repository.get_images(
+            user_id=user_id,
+            limit=limit,
+        )
+
+
+    # ==========================================================
+    # Search
+    # ==========================================================
+
+    async def search_documents(
+        self,
+        *,
+        user_id: int | None = None,
+        name: str,
+        limit: int = 20,
+    ) -> list[Document]:
+
+        return self.repository.search_by_name(
+            user_id=user_id,
+            name=name,
+            limit=limit,
+        )
 
     # ==========================================================
     # Delete Document

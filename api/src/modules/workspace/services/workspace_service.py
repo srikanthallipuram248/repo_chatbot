@@ -1,282 +1,438 @@
 from __future__ import annotations
 
+import inspect
 from typing import Any
-
-from src.core.logging import get_logger
-
-logger = get_logger(__name__)
 
 
 class WorkspaceService:
     """
-    Enterprise Workspace Service.
+    Executes structured workspace/resource operations.
 
-    Responsibilities
-    ----------------
-    Provides workspace-level information without using an LLM.
+    Natural language, intent detection, retrieval, and answer generation
+    are handled by other layers.
 
-    Examples
-    --------
-    - How many files are uploaded?
-    - List repositories
-    - Recent uploads
-    - Connected services
-    - Workspace summary
-
-    This service orchestrates existing repositories/services.
+    This service only:
+        IntentResult
+            ↓
+        resource operation
+            ↓
+        repository/service
+            ↓
+        structured result
     """
 
     def __init__(
         self,
         *,
-        retrieval_service=None,
-        repository_service=None,
-        database_service=None,
-        google_drive_service=None,
-        memory_service=None,
+        document_repository: Any = None,
+        repository_repository: Any = None,
+        conversation_repository: Any = None,
+        google_drive_repository: Any = None,
     ) -> None:
 
-        self.retrieval_service = retrieval_service
-        self.repository_service = repository_service
-        self.database_service = database_service
-        self.google_drive_service = google_drive_service
-        self.memory_service = memory_service
-
-    # =====================================================
-    # Workspace Summary
-    # =====================================================
-
-    def get_workspace_summary(
-        self,
-        user_id: int | None = None,
-    ) -> dict[str, Any]:
-
-        return {
-            "documents": self.get_document_count(user_id),
-            "repositories": self.get_repository_count(user_id),
-            "conversations": self.get_conversation_count(user_id),
-            "google_accounts": self.get_google_account_count(user_id),
+        self.services = {
+            "file": document_repository,
+            "media": document_repository,
+            "repository": repository_repository,
+            "application": google_drive_repository,
+            "conversation": conversation_repository,
         }
 
-    # =====================================================
-    # Documents
-    # =====================================================
+    # ==========================================================
+    # Public
+    # ==========================================================
 
-    def get_document_count(
-        self,
-        user_id: int | None = None,
-    ) -> int:
-
-        if self.retrieval_service is None:
-            return 0
-
-        if hasattr(self.retrieval_service, "count_documents"):
-            return self.retrieval_service.count_documents(user_id)
-
-        return 0
-
-    def get_recent_documents(
-        self,
-        user_id: int | None = None,
-        limit: int = 10,
-    ) -> list[dict]:
-
-        if self.retrieval_service is None:
-            return []
-
-        if hasattr(self.retrieval_service, "recent_documents"):
-            return self.retrieval_service.recent_documents(
-                user_id=user_id,
-                limit=limit,
-            )
-
-        return []
-
-    # =====================================================
-    # Repository
-    # =====================================================
-
-    def get_repository_count(
-        self,
-        user_id: int | None = None,
-    ) -> int:
-
-        if self.repository_service is None:
-            return 0
-
-        if hasattr(self.repository_service, "count"):
-            return self.repository_service.count(user_id)
-
-        return 0
-
-    def get_repositories(
-        self,
-        user_id: int | None = None,
-    ) -> list[dict]:
-
-        if self.repository_service is None:
-            return []
-
-        if hasattr(self.repository_service, "list"):
-            return self.repository_service.list(user_id)
-
-        return []
-
-    # =====================================================
-    # Conversation
-    # =====================================================
-
-    def get_conversation_count(
-        self,
-        user_id: int | None = None,
-    ) -> int:
-
-        if self.conversation_repository is None:
-            return 0
-
-        if hasattr(self.conversation_repository, "count"):
-            return self.conversation_repository.count(user_id)
-
-        return 0
-
-    # =====================================================
-    # Google Drive
-    # =====================================================
-
-    def get_google_account_count(
-        self,
-        user_id: int | None = None,
-    ) -> int:
-
-        if self.google_drive_service is None:
-            return 0
-
-        if hasattr(self.google_drive_service, "count_accounts"):
-            return self.google_drive_service.count_accounts(user_id)
-
-        return 0
-
-    # Conversation count 
-    def get_conversation_count(
-        self,
-        user_id: int | None = None,
-    ) -> int:
-        return 0
-
-    # =====================================================
-    # Generic
-    # =====================================================
-
-    def execute(
+    async def execute(
         self,
         *,
-        question: str,
         user_id: int | None = None,
+        intent: Any = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
-        """
-        Execute a workspace request.
 
-        This service answers workspace metadata
-        questions without using an LLM.
-        """
+        operation = self._value(
+            self._get(intent, "operation")
+        )
 
-        question = question.lower()
+        sources = self._values(
+            self._get(intent, "sources")
+        )
 
-        # ==========================================
-        # Document count
-        # ==========================================
+        entities = self._values(
+            self._get(intent, "entities")
+        )
 
-        if any(
-            word in question
-            for word in (
-                "count",
-                "how many",
-                "number of",
-                "total",
+        filters = self._dict(
+            self._get(intent, "filters")
+        )
+
+        metadata = self._dict(
+            self._get(intent, "metadata")
+        )
+
+        if not operation:
+            return self._result()
+
+        data: list[Any] = []
+
+        for source in sources:
+
+            service = self.services.get(source)
+
+            if service is None:
+                continue
+
+            value = await self._execute_source(
+                service=service,
+                source=source,
+                operation=operation,
+                user_id=user_id,
+                entities=entities,
+                filters=filters,
+                metadata=metadata,
+                **kwargs,
             )
-        ) and any(
-            word in question
-            for word in (
-                "file",
-                "files",
-                "document",
-                "documents",
-                "pdf",
-                "doc",
-            )
-        ):
 
-            return {
-                "type": "document_count",
-                "answer": f"You have {self.get_document_count(user_id)} uploaded documents.",
-                "data": self.get_document_count(user_id),
-            }
-
-        # ==========================================
-        # Recent documents
-        # ==========================================
-
-        if any(
-            word in question
-            for word in (
-                "recent",
-                "latest",
-                "last",
-            )
-        ):
-
-            docs = self.get_recent_documents(user_id)
-
-            return {
-                "type": "recent_documents",
-                "answer": "Recent uploaded documents retrieved.",
-                "data": docs,
-            }
-
-        # ==========================================
-        # Repository
-        # ==========================================
-
-        if any(
-            word in question
-            for word in (
-                "repository",
-                "repositories",
-                "repo",
-                "repos",
-            )
-        ):
-
-            repos = self.get_repositories(user_id)
-
-            return {
-                "type": "repositories",
-                "answer": f"Found {len(repos)} repositories.",
-                "data": repos,
-            }
-
-        # ==========================================
-        # Workspace summary
-        # ==========================================
-
-        if "workspace" in question:
-
-            summary = self.get_workspace_summary(user_id)
-
-            return {
-                "type": "workspace",
-                "answer": "Workspace summary generated.",
-                "data": summary,
-            }
-
-        # ==========================================
-        # Default
-        # ==========================================
-
-        summary = self.get_workspace_summary(user_id)
+            if value is not None:
+                data.append(value)
 
         return {
             "type": "workspace",
-            "answer": "Workspace summary generated.",
-            "data": summary,
+            "operation": operation,
+            "sources": sources,
+            "data": data,
+            "metadata": metadata,
         }
+
+    # ==========================================================
+    # Source execution
+    # ==========================================================
+
+    async def _execute_source(
+        self,
+        *,
+        service: Any,
+        source: str,
+        operation: str,
+        user_id: int | None,
+        entities: list[str],
+        filters: dict[str, Any],
+        metadata: dict[str, Any],
+        **kwargs: Any,
+    ) -> Any:
+
+        methods = self._methods(
+            source=source,
+            operation=operation,
+            filters=filters,
+        )
+
+        payload = {
+            "user_id": user_id,
+            "operation": operation,
+            "entities": entities,
+            "filters": filters,
+            "metadata": metadata,
+            **kwargs,
+        }
+
+        for name in methods:
+
+            method = getattr(
+                service,
+                name,
+                None,
+            )
+
+            if not callable(method):
+                continue
+
+            arguments = self._supported_kwargs(
+                method,
+                payload,
+            )
+
+            result = method(**arguments)
+
+            if inspect.isawaitable(result):
+                result = await result
+
+            return self._normalize_result(
+                result=result,
+                operation=operation,
+                source=source,
+            )
+
+        return None
+
+    # ==========================================================
+    # Repository operation selection
+    # ==========================================================
+
+    @staticmethod
+    def _methods(
+        *,
+        source: str,
+        operation: str,
+        filters: dict[str, Any],
+    ) -> tuple[str, ...]:
+
+        methods: list[str] = []
+
+        # ------------------------------------------------------
+        # Explicit operation
+        # ------------------------------------------------------
+
+        operation_methods = {
+            "count": ("count",),
+            "list": (
+                "get_all",
+                "list",
+                "get_recent",
+            ),
+            "get": (
+                "get_by_id",
+                "get_all",
+            ),
+            "search": (
+                "search_by_name",
+                "search",
+            ),
+            "read": (
+                "get_by_id",
+                "get_all",
+            ),
+            "summarize": (
+                "get_by_id",
+                "get_all",
+            ),
+        }
+
+        methods.extend(
+            operation_methods.get(
+                operation,
+                (
+                    operation,
+                    "execute",
+                    "query",
+                    "search",
+                    "retrieve",
+                ),
+            )
+        )
+
+        # ------------------------------------------------------
+        # Resource filters
+        # ------------------------------------------------------
+
+        mime_type = filters.get("mime_type")
+
+        if mime_type:
+            methods.insert(
+                0,
+                "get_by_mime_type",
+            )
+
+        mime_prefix = filters.get("mime_prefix")
+
+        if mime_prefix:
+            methods.insert(
+                0,
+                "get_by_mime_prefix",
+            )
+
+        resource_type = filters.get("resource_type")
+
+        if resource_type == "image":
+            methods.insert(
+                0,
+                "get_images",
+            )
+
+        # ------------------------------------------------------
+        # Source-specific fallbacks
+        # ------------------------------------------------------
+
+        if source == "file":
+
+            methods.extend(
+                (
+                    "get_recent",
+                    "get_all",
+                    "search_by_name",
+                )
+            )
+
+        if source == "media":
+
+            methods.insert(
+                0,
+                "get_images",
+            )
+
+        return tuple(
+            dict.fromkeys(methods)
+        )
+
+    # ==========================================================
+    # Result normalization
+    # ==========================================================
+
+    @staticmethod
+    def _normalize_result(
+        *,
+        result: Any,
+        operation: str,
+        source: str,
+    ) -> Any:
+
+        if result is None:
+            return None
+
+        if operation == "count":
+            return {
+                "source": source,
+                "count": int(result),
+            }
+
+        if isinstance(result, (list, tuple)):
+            return {
+                "source": source,
+                "items": list(result),
+                "count": len(result),
+            }
+
+        return result
+
+    # ==========================================================
+    # Safe argument handling
+    # ==========================================================
+
+    @staticmethod
+    def _supported_kwargs(
+        method: Any,
+        values: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        try:
+            parameters = inspect.signature(
+                method
+            ).parameters
+
+        except (TypeError, ValueError):
+            return values
+
+        if any(
+            parameter.kind
+            == inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        ):
+            return values
+
+        return {
+            key: value
+            for key, value in values.items()
+            if key in parameters
+        }
+
+    # ==========================================================
+    # Intent helpers
+    # ==========================================================
+
+    @staticmethod
+    def _get(
+        value: Any,
+        name: str,
+    ) -> Any:
+
+        if value is None:
+            return None
+
+        if isinstance(value, dict):
+            return value.get(name)
+
+        return getattr(
+            value,
+            name,
+            None,
+        )
+
+    @staticmethod
+    def _value(
+        value: Any,
+    ) -> str:
+
+        if value is None:
+            return ""
+
+        return str(
+            getattr(
+                value,
+                "value",
+                value,
+            )
+        ).strip().lower()
+
+    @classmethod
+    def _values(
+        cls,
+        value: Any,
+    ) -> list[str]:
+
+        if not isinstance(
+            value,
+            (list, tuple, set),
+        ):
+            return []
+
+        return list(
+            dict.fromkeys(
+                cls._value(item)
+                for item in value
+                if cls._value(item)
+            )
+        )
+
+    @staticmethod
+    def _dict(
+        value: Any,
+    ) -> dict[str, Any]:
+
+        return (
+            value
+            if isinstance(value, dict)
+            else {}
+        )
+
+    # ==========================================================
+    # Empty result
+    # ==========================================================
+
+    @staticmethod
+    def _result() -> dict[str, Any]:
+
+        return {
+            "type": "workspace",
+            "operation": None,
+            "sources": [],
+            "data": [],
+            "metadata": {},
+        }
+    
+    
+    def supports(
+        self,
+        *,
+        source,
+        operation,
+    ) -> bool:
+        return (
+            source.value in self.services
+            and operation.value
+            in {
+                "count",
+                "list",
+                "get",
+                "search",
+            }
+        )

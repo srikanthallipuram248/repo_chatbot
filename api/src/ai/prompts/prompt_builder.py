@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Any
 
 from src.ai.prompts.system_prompt import SYSTEM_PROMPT
@@ -6,18 +8,30 @@ from src.core.config import settings
 
 class PromptBuilder:
     """
-    Enterprise Prompt Builder
+    Build provider-independent prompts for the AI engine.
 
-    Responsibilities
-    ----------------
-    - Add global system prompt
-    - Preserve conversation history
-    - Inject retrieved enterprise knowledge
-    - Build provider-independent prompt
+    Supports:
+
+        conversation history
+        +
+        retrieved enterprise knowledge
+        +
+        current question
+
+    The builder does not know where knowledge came from.
     """
 
-    MAX_HISTORY_MESSAGES = settings.ai.MAX_HISTORY_MESSAGES
-    MAX_CONTEXT_CHARACTERS = settings.ai.MAX_CONTEXT_CHARACTERS
+    MAX_HISTORY_MESSAGES = getattr(
+        settings.ai,
+        "MAX_HISTORY_MESSAGES",
+        10,
+    )
+
+    MAX_CONTEXT_CHARACTERS = getattr(
+        settings.ai,
+        "MAX_CONTEXT_CHARACTERS",
+        30_000,
+    )
 
     _ALLOWED_ROLES = {
         "system",
@@ -25,91 +39,92 @@ class PromptBuilder:
         "assistant",
     }
 
-    _KNOWLEDGE_PROMPT = (
-        "Enterprise Knowledge Context\n\n"
+    _GROUNDING_PROMPT = """
+Enterprise Knowledge
 
-        "The following context has been retrieved from enterprise knowledge sources.\n\n"
+The following evidence was retrieved from the application's
+connected knowledge sources.
 
-        "Possible knowledge sources include:\n"
-        "- Uploaded documents\n"
-        "- Images\n"
-        "- OCR extracted text\n"
-        "- Screenshots\n"
-        "- Source code repositories\n"
-        "- Google Drive files\n"
-        "- Technical documentation\n"
-        "- Configuration files\n"
-        "- APIs\n"
-        "- Databases\n\n"
+Grounding rules:
 
-        "IMPORTANT INSTRUCTIONS\n\n"
+1. Use the retrieved evidence as the primary source for
+   enterprise-specific facts.
+2. Answer the user's question using the relevant evidence.
+3. Combine relevant information across multiple chunks when needed.
+4. Ignore irrelevant or conflicting unrelated chunks.
+5. Never invent document-specific facts, names, numbers, dates,
+   policies, code, configuration, or other details.
+6. If the retrieved evidence does not contain enough information,
+   clearly say that the available knowledge is insufficient.
+7. General knowledge may be used only to explain or clarify the
+   retrieved evidence.
+8. Never expose internal retrieval details such as chunk IDs,
+   embedding values, vector scores, BM25 scores, or reranker scores.
+9. Do not mention the retrieval process unless the user asks about it.
 
-        "1. The retrieved context is the PRIMARY source of truth.\n"
-        "2. Read ALL retrieved context before answering.\n"
-        "3. Combine information from all retrieved chunks into ONE answer.\n"
-        "4. Never answer chunk-by-chunk.\n"
-        "5. Remove duplicate information.\n"
-        "6. Ignore unrelated retrieved content.\n"
-        "7. Never expose internal metadata such as chunk ids, vector scores or embedding scores.\n"
-        "8. If the retrieved information is incomplete, clearly state what information is missing.\n"
-        "9. Use general knowledge ONLY to explain or clarify retrieved information, never replace it.\n\n"
+For images, screenshots, scanned documents, diagrams, charts,
+and OCR content:
 
-        "IMAGE UNDERSTANDING\n\n"
+- Use available OCR and visual information.
+- Distinguish clearly between what is visible and what is inferred.
+- Explain errors, warnings, code, diagrams, tables, and charts when
+  relevant to the question.
+- Do not claim visual information that is not present in the evidence.
 
-        "When the retrieved knowledge comes from an image, screenshot, scanned document, "
-        "diagram, chart, flowchart or photograph:\n\n"
+Retrieved evidence begins below.
+""".strip()
 
-        "- Understand both the OCR text and the visual meaning.\n"
-        "- Do not simply repeat OCR text.\n"
-        "- Explain what the image is showing.\n"
-        "- Identify visible errors, warnings, stack traces or exceptions.\n"
-        "- Explain the probable root cause.\n"
-        "- Provide step-by-step troubleshooting instructions.\n"
-        "- Suggest best practices when appropriate.\n"
-        "- If code appears in the image, explain the code.\n"
-        "- If an architecture diagram is shown, explain the architecture.\n"
-        "- If tables or charts appear, summarize the important insights.\n"
-        "- If forms or invoices appear, extract and explain the important fields.\n"
-        "- If UI screenshots appear, explain what is happening and how to resolve any visible issues.\n\n"
+    _NO_CONTEXT_PROMPT = """
+No enterprise knowledge was retrieved.
 
-        "If the user asks questions such as:\n"
-        "- Explain this image.\n"
-        "- What does this screenshot mean?\n"
-        "- Solve this error.\n"
-        "- Why am I getting this error?\n"
-        "- Explain this diagram.\n"
-        "- Summarize this image.\n"
-        "- What is shown in this picture?\n\n"
+Use general knowledge only when the question can be answered
+without private or enterprise-specific information.
 
-        "Use the retrieved context together with your reasoning to produce a clear, complete and well-structured explanation.\n\n"
+If the question depends on a document, repository, database,
+connected application, or other unavailable enterprise source,
+say that the required information was not found.
+""".strip()
 
-        "Retrieved Context\n\n"
-    )
-
-    _NO_CONTEXT_PROMPT = (
-        "No enterprise knowledge was retrieved.\n\n"
-        "Answer using general knowledge only if the answer does not require "
-        "repository-specific or document-specific information.\n"
-        "If the question depends on unavailable enterprise knowledge, "
-        "state that the information could not be found."
-    )
+    # =========================================================
+    # Public API
+    # =========================================================
 
     def build(
         self,
         *,
         question: str,
-        context: str,
-        history: list[dict] | None = None,
+        context: str = "",
+        history: list[dict[str, Any]] | None = None,
         metadata: dict[str, Any] | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
+        """
+        Build the final provider-independent message list.
+        """
 
-        question = (question or "").strip()
-        context = (context or "").strip()
-        metadata = metadata or {}
+        question = (
+            question or ""
+        ).strip()
 
-        # Prevent oversized prompts
-        if len(context) > self.MAX_CONTEXT_CHARACTERS:
-            context = context[: self.MAX_CONTEXT_CHARACTERS]
+        if not question:
+            raise ValueError(
+                "Question cannot be empty."
+            )
+
+        context = (
+            context or ""
+        ).strip()
+
+        history = (
+            history or []
+        )
+
+        metadata = (
+            metadata or {}
+        )
+
+        context = self._limit_context(
+            context
+        )
 
         messages = [
             {
@@ -118,70 +133,33 @@ class PromptBuilder:
             }
         ]
 
-        # ==================================================
-        # Conversation History
-        # ==================================================
-
-        history = (history or [])[-self.MAX_HISTORY_MESSAGES :]
-
-        for message in history:
-
-            role = message.get("role")
-            content = message.get("content")
-
-            if role not in self._ALLOWED_ROLES:
-                continue
-
-            if not content:
-                continue
-
-            content = str(content).strip()
-
-            if not content:
-                continue
-
-            messages.append(
-                {
-                    "role": role,
-                    "content": content,
-                }
+        messages.extend(
+            self._history_messages(
+                history
             )
+        )
 
-        # ==================================================
-        # Enterprise Knowledge
-        # ==================================================
+        messages.append(
+            {
+                "role": "system",
+                "content": (
+                    self._GROUNDING_PROMPT
+                    if context
+                    else self._NO_CONTEXT_PROMPT
+                ),
+            }
+        )
 
         if context:
-
-            knowledge = (
-                self._KNOWLEDGE_PROMPT
-                + "\n"
-                + "=" * 60
-                + "\n"
-                + context
-                + "\n"
-                + "=" * 60
-            )
-
             messages.append(
                 {
                     "role": "system",
-                    "content": knowledge,
+                    "content": (
+                        "RETRIEVED EVIDENCE\n\n"
+                        + context
+                    ),
                 }
             )
-
-        else:
-
-            messages.append(
-                {
-                    "role": "system",
-                    "content": self._NO_CONTEXT_PROMPT,
-                }
-            )
-
-        # ==================================================
-        # User Question
-        # ==================================================
 
         messages.append(
             {
@@ -193,7 +171,101 @@ class PromptBuilder:
         return {
             "messages": messages,
             "has_context": bool(context),
-            "history_count": len(history),
+            "history_count": min(
+                len(history),
+                self.MAX_HISTORY_MESSAGES,
+            ),
+            "context_characters": len(
+                context
+            ),
             "metadata": metadata,
         }
-    
+
+    # =========================================================
+    # History
+    # =========================================================
+
+    def _history_messages(
+        self,
+        history: list[dict[str, Any]],
+    ) -> list[dict[str, str]]:
+        """
+        Convert conversation history into safe provider messages.
+        """
+
+        result: list[dict[str, str]] = []
+
+        for message in history[
+            -self.MAX_HISTORY_MESSAGES :
+        ]:
+
+            if not isinstance(
+                message,
+                dict,
+            ):
+                continue
+
+            role = message.get(
+                "role"
+            )
+
+            content = message.get(
+                "content"
+            )
+
+            if role not in self._ALLOWED_ROLES:
+                continue
+
+            if content is None:
+                continue
+
+            content = str(
+                content
+            ).strip()
+
+            if not content:
+                continue
+
+            result.append(
+                {
+                    "role": role,
+                    "content": content,
+                }
+            )
+
+        return result
+
+    # =========================================================
+    # Context
+    # =========================================================
+
+    def _limit_context(
+        self,
+        context: str,
+    ) -> str:
+        """
+        Prevent oversized prompts.
+
+        ContextBuilder should normally perform the primary
+        context budgeting; this is a final safety boundary.
+        """
+
+        if len(context) <= self.MAX_CONTEXT_CHARACTERS:
+            return context
+
+        logger = getattr(
+            __import__(
+                "logging"
+            ),
+            "getLogger",
+        )(__name__)
+
+        logger.warning(
+            "Context exceeded prompt limit: %d > %d",
+            len(context),
+            self.MAX_CONTEXT_CHARACTERS,
+        )
+
+        return context[
+            : self.MAX_CONTEXT_CHARACTERS
+        ]

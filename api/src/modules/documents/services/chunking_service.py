@@ -1,48 +1,58 @@
 """
-Enterprise Chunking Service
+Generic text chunking service.
 
-Responsibilities
-----------------
+Responsibilities:
 - Split text into overlapping chunks
 - Preserve chunk order
+- Preserve optional source metadata
 - Estimate token count
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from src.core.config import settings
 
 
 @dataclass(slots=True)
 class TextChunk:
-    """
-    Represents a single text chunk.
-    """
+    """A searchable chunk of source content."""
 
     chunk_index: int
     text: str
     token_count: int
-    page_number: int | None = None
+    metadata: dict[str, Any] = field(
+        default_factory=dict
+    )
+
+    @property
+    def page_number(self) -> int | None:
+        return self.metadata.get("page_number")
+
+    @property
+    def sheet_name(self) -> str | None:
+        return self.metadata.get("sheet_name")
+
+    @property
+    def row_start(self) -> int | None:
+        return self.metadata.get("row_start")
+
+    @property
+    def row_end(self) -> int | None:
+        return self.metadata.get("row_end")
 
 
 class ChunkingService:
-    """
-    Enterprise text chunking service.
-
-    Chunks are created using words rather than characters
-    to avoid breaking words in the middle.
-    """
+    """Generic, reusable text chunker."""
 
     def __init__(self) -> None:
-
         self.chunk_size = getattr(
             settings.ai,
             "CHUNK_SIZE",
             350,
         )
-
         self.chunk_overlap = getattr(
             settings.ai,
             "CHUNK_OVERLAP",
@@ -51,18 +61,12 @@ class ChunkingService:
 
         self._validate_configuration()
 
-    # =====================================================
-    # Public API
-    # =====================================================
-
     def chunk(
         self,
         *,
         text: str,
+        metadata: dict[str, Any] | None = None,
     ) -> list[TextChunk]:
-        """
-        Split text into overlapping chunks.
-        """
 
         text = self._validate_text(text)
 
@@ -74,27 +78,12 @@ class ChunkingService:
         if not words:
             return []
 
-        return self._build_chunks(words)
-
-    # =====================================================
-    # Chunk Builder
-    # =====================================================
-
-    def _build_chunks(
-        self,
-        words: list[str],
-    ) -> list[TextChunk]:
-        """
-        Build overlapping text chunks.
-        """
+        metadata = metadata or {}
 
         chunks: list[TextChunk] = []
-
         start = 0
-        chunk_index = 0
 
         while start < len(words):
-
             end = min(
                 start + self.chunk_size,
                 len(words),
@@ -106,16 +95,14 @@ class ChunkingService:
 
             chunks.append(
                 TextChunk(
-                    chunk_index=chunk_index,
+                    chunk_index=len(chunks),
                     text=chunk_text,
                     token_count=self._estimate_tokens(
                         chunk_text
                     ),
-                    page_number=None,
+                    metadata=dict(metadata),
                 )
             )
-
-            chunk_index += 1
 
             if end >= len(words):
                 break
@@ -124,63 +111,24 @@ class ChunkingService:
 
         return chunks
 
-    # =====================================================
-    # Validation
-    # =====================================================
-
-    def _validate_configuration(
-        self,
-    ) -> None:
-        """
-        Validate chunking configuration.
-        """
-
+    def _validate_configuration(self) -> None:
         if self.chunk_size <= 0:
             raise ValueError(
                 "CHUNK_SIZE must be greater than 0."
             )
 
-        if self.chunk_overlap < 0:
+        if not 0 <= self.chunk_overlap < self.chunk_size:
             raise ValueError(
-                "CHUNK_OVERLAP cannot be negative."
-            )
-
-        if self.chunk_overlap >= self.chunk_size:
-            raise ValueError(
-                "CHUNK_OVERLAP must be smaller than CHUNK_SIZE."
+                "CHUNK_OVERLAP must be >= 0 and smaller than CHUNK_SIZE."
             )
 
     @staticmethod
-    def _validate_text(
-        text: str,
-    ) -> str:
-        """
-        Validate and normalize input text.
-        """
-
+    def _validate_text(text: str) -> str:
         if not isinstance(text, str):
-            raise TypeError(
-                "Text must be a string."
-            )
+            raise TypeError("Text must be a string.")
 
         return text.strip()
 
-    # =====================================================
-    # Utilities
-    # =====================================================
-
     @staticmethod
-    def _estimate_tokens(
-        text: str,
-    ) -> int:
-        """
-        Approximate token count.
-
-        Used only for metadata and budgeting.
-        """
-
-        return max(
-            1,
-            len(text.split()),
-        )
-    
+    def _estimate_tokens(text: str) -> int:
+        return max(1, len(text.split()))

@@ -1,12 +1,7 @@
 """
-Enterprise Text Cleaning Service
+Generic text cleaning service.
 
-Responsibilities
-----------------
-- Normalize whitespace
-- Normalize newlines
-- Remove control characters
-- Preserve paragraph boundaries
+Keeps document structure while normalizing extracted text.
 """
 
 from __future__ import annotations
@@ -15,127 +10,30 @@ import re
 
 
 class TextCleaner:
-    """
-    Cleans extracted document text before chunking.
-    """
+    """Normalize extracted text without destroying source structure."""
 
-    _MULTI_SPACE_PATTERN = re.compile(r"\s+")
-    _MULTI_NEWLINE_PATTERN = re.compile(r"\n{3,}")
+    _WHITESPACE = re.compile(r"[ \t]+")
+    _BLANK_LINES = re.compile(r"\n{3,}")
+    _CONTROL_CHARS = re.compile(
+        r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]"
+    )
 
-    def clean(
-        self,
-        text: str,
-    ) -> str:
-        """
-        Clean extracted document text.
-        """
-
+    def clean(self, text: str) -> str:
         if not isinstance(text, str):
-            raise TypeError(
-                "Text must be a string."
-            )
+            raise TypeError("Text must be a string.")
 
         if not text.strip():
             return ""
 
-        text = self._normalize_newlines(text)
-        text = self._remove_control_characters(text)
-        text = self._normalize_whitespace(text)
-        text = self._remove_extra_blank_lines(text)
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        text = self._CONTROL_CHARS.sub("", text)
 
-        return text.strip()
+        lines = [
+            self._WHITESPACE.sub(" ", line).strip()
+            for line in text.split("\n")
+        ]
 
-    # ======================================================
-    # Normalize Newlines
-    # ======================================================
-
-    @staticmethod
-    def _normalize_newlines(
-        text: str,
-    ) -> str:
-        """
-        Normalize all newline characters to '\n'.
-        """
-
-        return (
-            text.replace("\r\n", "\n")
-            .replace("\r", "\n")
-        )
-
-    # ======================================================
-    # Remove Control Characters
-    # ======================================================
-
-    @staticmethod
-    def _remove_control_characters(
-        text: str,
-    ) -> str:
-        """
-        Remove non-printable control characters.
-
-        Keeps:
-        - newline
-        - printable characters
-
-        Converts:
-        - tab -> space
-        """
-
-        cleaned: list[str] = []
-
-        for char in text:
-
-            if char == "\n":
-                cleaned.append(char)
-
-            elif char == "\t":
-                cleaned.append(" ")
-
-            elif char.isprintable():
-                cleaned.append(char)
-
-        return "".join(cleaned)
-
-    # ======================================================
-    # Normalize Whitespace
-    # ======================================================
-
-    def _normalize_whitespace(
-        self,
-        text: str,
-    ) -> str:
-        """
-        Collapse multiple spaces within each line.
-        """
-
-        cleaned_lines = []
-
-        for line in text.split("\n"):
-
-            line = self._MULTI_SPACE_PATTERN.sub(
-                " ",
-                line,
-            )
-
-            cleaned_lines.append(
-                line.strip()
-            )
-
-        return "\n".join(cleaned_lines)
-
-    # ======================================================
-    # Remove Extra Blank Lines
-    # ======================================================
-
-    def _remove_extra_blank_lines(
-        self,
-        text: str,
-    ) -> str:
-        """
-        Limit consecutive blank lines to two.
-        """
-
-        return self._MULTI_NEWLINE_PATTERN.sub(
+        return self._BLANK_LINES.sub(
             "\n\n",
-            text,
-        )
+            "\n".join(lines),
+        ).strip()

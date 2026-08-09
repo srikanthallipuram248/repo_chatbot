@@ -1,412 +1,723 @@
 from __future__ import annotations
 
 import json
-import re
+import logging
+from typing import Any
 
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_groq import ChatGroq
 
-from src.ai.prompts.intent_prompt import (
-    INTENT_SYSTEM_PROMPT,
-)
-
+from src.ai.prompts.intent_prompt import INTENT_SYSTEM_PROMPT
 from src.core.config import settings
 
-from src.modules.chat.constants.chat_intents import (
-    ChatIntent,
-)
+from src.modules.chat.constants.chat_intents import ChatIntent
+from src.modules.chat.constants.chat_operations import ChatOperation
+from src.modules.chat.constants.knowledge_sources import KnowledgeSource
+from src.modules.chat.schemas.intent_result import IntentResult
 
-from src.modules.chat.constants.chat_operations import (
-    ChatOperation,
-)
 
-from src.modules.chat.constants.knowledge_sources import (
-    KnowledgeSource,
-)
+logger = logging.getLogger(__name__)
 
-from src.modules.chat.schemas.intent_result import (
-    IntentResult,
-)
 
 class IntentDetector:
     """
-    Enterprise Intent Detector.
+    Enterprise LLM Intent Detector.
 
     Responsibilities
     ----------------
-
-    • Detect user intent
-
-    • Detect requested operation
-
-    • Detect required knowledge sources
-
-    • Extract entities
-
-    • Extract filters
-
-    • Fall back to the LLM when rule-based detection
-      cannot confidently classify the request.
-
-    This detector is intentionally independent of
-    repositories, databases, cloud providers,
-    document formats, or enterprise products.
+    - Understand the user's request.
+    - Detect intent and operation.
+    - Detect required knowledge sources.
+    - Extract entities and filters.
+    - Respect explicit document/repository scopes.
+    - Support spelling-normalized questions.
+    - Return a stable IntentResult.
+    - Never crash the complete chat pipeline because of
+      malformed LLM intent output.
     """
 
-    INTENT_RULES = {
-        ChatIntent.KNOWLEDGE: (),
-        ChatIntent.ANALYZE: (),
-        ChatIntent.GENERATE: (),
-        ChatIntent.AUTOMATION: (),
-        ChatIntent.CONVERSATION: (),
-    }
-
-    OPERATION_RULES: dict[ChatOperation, tuple[str, ...]] = {
-        ChatOperation.SEARCH: (),
-        ChatOperation.READ: (),
-        ChatOperation.LIST: (),
-        ChatOperation.GET: (),
-        ChatOperation.COUNT: (),
-        ChatOperation.SUMMARIZE: (),
-        ChatOperation.ANALYZE: (),
-        ChatOperation.COMPARE: (),
-        ChatOperation.GENERATE: (),
-        ChatOperation.CREATE: (),
-        ChatOperation.UPDATE: (),
-        ChatOperation.DELETE: (),
-        ChatOperation.EXECUTE: (),
-    }
-
-    SOURCE_RULES: dict[KnowledgeSource, tuple[str, ...]] = {
-        KnowledgeSource.FILE: (),
-        KnowledgeSource.MEDIA: (),
-        KnowledgeSource.ARCHIVE: (),
-        KnowledgeSource.REPOSITORY: (),
-        KnowledgeSource.DATABASE: (),
-        KnowledgeSource.STORAGE: (),
-        KnowledgeSource.APPLICATION: (),
-        KnowledgeSource.API: (),
-        KnowledgeSource.WEB: (),
-        KnowledgeSource.LOCAL: (),
-        KnowledgeSource.MEMORY: (),
-    }
-
-    ENTITY_PATTERNS = (
-        r'"([^"]+)"',
-        r"'([^']+)'",
-        r"`([^`]+)`",
-        r"\b[\w\-]+\.[A-Za-z0-9]+\b",
-        r"https?://[^\s]+",
-    )
-
-    FILTER_KEYWORDS = (
-        "today",
-        "yesterday",
-        "latest",
-        "recent",
-        "first",
-        "last",
-        "top",
-        "bottom",
-    )
-
     def __init__(self) -> None:
-
         self.llm = ChatGroq(
             api_key=settings.ai.GROQ_API_KEY,
             model=settings.ai.GROQ_MODEL,
-            temperature=settings.ai.TEMPERATURE,
+            temperature=0.0,
         )
 
-        self.chain = (
-            ChatPromptTemplate.from_messages(
-                [
-                    (
-                        "system",
-                        INTENT_SYSTEM_PROMPT,
-                    ),
-                    (
-                        "human",
-                        "{question}",
-                    ),
-                ]
-            )
-            | self.llm
-            | StrOutputParser()
-        )
+        self.chain = ChatPromptTemplate.from_messages(
+            [
+                (
+                    "system",
+                    INTENT_SYSTEM_PROMPT,
+                ),
+                (
+                    "human",
+                    "{question}",
+                ),
+            ]
+        ) | self.llm | StrOutputParser()
 
+    # ==========================================================
+    # Public API
+    # ==========================================================
 
     def detect(
         self,
         question: str,
+        *,
+        context: str | None = None,
+        document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> IntentResult:
+        """
+        Detect the user's intent and required knowledge sources.
 
-        question = question.strip()
+        Explicit application scopes are enforced after LLM
+        classification.
+
+        Example:
+
+            "what is session managment?"
+
+        should be classified independently from the spelling
+        mistake. Query normalization/rewrite should ideally happen
+        before this method is called.
+        """
+
+        question = (question or "").strip()
 
         if not question:
-
-            return IntentResult(
-                intent=ChatIntent.UNKNOWN,
-                operation=ChatOperation.UNKNOWN,
-                reason="Empty question.",
+            logger.warning(
+                "Intent detection skipped: empty question."
+            )
+            return self._unknown(
+                "Empty question."
             )
 
-        rule_result = self._rule_based_detection(
+        logger.info(
+            "Intent detection started | question=%s",
             question,
         )
 
-        if (
-            rule_result.intent != ChatIntent.UNKNOWN
-            and rule_result.operation != ChatOperation.UNKNOWN
-        ):
-            return rule_result
+        capabilities = self._capabilities()
 
-        return self._llm_detection(
-            question,
-            rule_result,
-        )
-
-
-    def _rule_based_detection(
-        self,
-        question: str,
-    ) -> IntentResult:
-
-        question_lower = question.lower()
-
-        intent = self._detect_intent(
-            question_lower,
-        )
-
-        operation = self._detect_operation(
-            question_lower,
-        )
-
-        sources = self._detect_sources(
-            question_lower,
-        )
-
-        entities = self._extract_entities(
-            question,
-        )
-
-        filters = self._extract_filters(
-            question_lower,
-        )
-
-        score = 0
-
-        if intent != ChatIntent.UNKNOWN:
-            score += 1
-
-        if operation != ChatOperation.UNKNOWN:
-            score += 1
-
-        if sources:
-            score += 1
-
-        if entities:
-            score += 1
-
-        confidence = score / 4
-
-        return IntentResult(
-            intent=intent,
-            operation=operation,
-            sources=sources,
-            entities=entities,
-            filters=filters,
-            confidence=confidence,
-            reason="Rule based detection.",
-        )
-
-
-    def _detect_intent(
-        self,
-        question: str,
-    ) -> ChatIntent:
-
-        for intent, keywords in self.INTENT_RULES.items():
-
-            for keyword in keywords:
-
-                if re.search(
-                    rf"\b{re.escape(keyword)}\b",
-                    question,
-                ):
-                    return intent
-
-        return ChatIntent.UNKNOWN
-
-
-    def _detect_operation(
-        self,
-        question: str,
-    ) -> ChatOperation:
-
-        for operation, keywords in self.OPERATION_RULES.items():
-
-            for keyword in keywords:
-
-                if re.search(
-                    rf"\b{re.escape(keyword)}\b",
-                    question,
-                ):
-                    return operation
-
-        return ChatOperation.UNKNOWN
-
-
-
-    def _detect_sources(
-        self,
-        question: str,
-    ) -> list[KnowledgeSource]:
-
-        sources = []
-
-        for source, keywords in self.SOURCE_RULES.items():
-
-            for keyword in keywords:
-
-                if re.search(
-                    rf"\b{re.escape(keyword)}\b",
-                    question,
-                ):
-
-                    sources.append(
-                        source,
-                    )
-
-                    break
-
-        return sources
-
-    def _extract_entities(
-        self,
-        question: str,
-    ) -> list[str]:
-
-        entities = []
-
-        for pattern in self.ENTITY_PATTERNS:
-
-            entities.extend(
-                re.findall(
-                    pattern,
-                    question,
-                )
-            )
-
-        return sorted(
-            set(entities),
-        )
-
-    def _extract_filters(
-        self,
-        question: str,
-    ) -> dict:
-
-        filters = {}
-
-        for keyword in self.FILTER_KEYWORDS:
-
-            if keyword in question:
-                filters.setdefault(
-                    "keywords",
-                    [],
-                ).append(keyword)
-
-        return filters
-
-
-    def _llm_detection(
-        self,
-        question: str,
-        partial_result: IntentResult,
-    ) -> IntentResult:
-
-        response = self.chain.invoke(
-            {
-                "question": question,
-            }
+        prompt = self._build_prompt(
+            question=question,
+            context=context,
+            document_ids=document_ids,
+            image_ids=image_ids,
+            repository_id=repository_id,
         )
 
         try:
+            logger.debug(
+                "Intent detector capabilities | intents=%s | "
+                "operations=%s | sources=%s",
+                capabilities["intents"],
+                capabilities["operations"],
+                capabilities["sources"],
+            )
 
-            result = json.loads(response)
+            response = self.chain.invoke(
+                {
+                    "question": prompt,
+                    "intents": capabilities["intents"],
+                    "operations": capabilities["operations"],
+                    "sources": capabilities["sources"],
+                }
+            )
 
-            return IntentResult(
-                intent=self._safe_enum(
-                    ChatIntent,
-                    result.get("intent"),
-                    partial_result.intent,
+            logger.debug(
+                "Intent detector raw response: %s",
+                response,
+            )
+
+            result = self._parse_response(
+                response
+            )
+
+            result = self._apply_scope(
+                result=result,
+                document_ids=document_ids,
+                image_ids=image_ids,
+                repository_id=repository_id,
+            )
+
+            logger.info(
+                (
+                    "Intent detection completed | "
+                    "intent=%s | operation=%s | "
+                    "sources=%s | confidence=%.3f"
                 ),
-                operation=self._safe_enum(
-                    ChatOperation,
-                    result.get("operation"),
-                    partial_result.operation,
-                ),
-                sources=[
-                    self._safe_enum(
-                        KnowledgeSource,
-                        source,
-                        KnowledgeSource.UNKNOWN,
-                    )
-                    for source in result.get(
-                        "sources",
-                        [],
-                    )
-                ],
-                entities=result.get(
-                    "entities",
-                    [],
-                ),
-                filters=result.get(
-                    "filters",
-                    {},
-                ),
-                metadata=result.get(
-                    "metadata",
-                    {},
-                ),
-                confidence=float(
-                    result.get(
-                        "confidence",
-                        partial_result.confidence,
-                    )
-                ),
-                reason=result.get(
-                    "reason",
-                    "LLM classification.",
+                result.intent,
+                result.operation,
+                result.sources,
+                result.confidence,
+            )
+
+            return result
+
+        except Exception as exc:
+            logger.exception(
+                "Intent detection failed."
+            )
+
+            fallback = self._fallback_for_question(
+                question=question,
+                reason=(
+                    "Intent detection failed: "
+                    f"{exc}"
                 ),
             )
 
-        except Exception:
+            return self._apply_scope(
+                result=fallback,
+                document_ids=document_ids,
+                image_ids=image_ids,
+                repository_id=repository_id,
+            )
 
-            return partial_result
+    # ==========================================================
+    # Capabilities
+    # ==========================================================
 
+    def _capabilities(
+        self,
+    ) -> dict[str, str]:
+        """
+        Expose application capabilities to the LLM.
 
+        The values come directly from the application enums,
+        so adding a new enum automatically exposes it here.
+        """
+
+        return {
+            "intents": self._enum_values(
+                ChatIntent
+            ),
+            "operations": self._enum_values(
+                ChatOperation
+            ),
+            "sources": self._source_capabilities(),
+        }
 
     @staticmethod
-    def _safe_enum(
-        enum_type,
-        value,
-        default,
-    ):
+    def _enum_values(
+        enum_type: Any,
+    ) -> str:
+        return ", ".join(
+            str(member.value)
+            for member in enum_type
+            if getattr(
+                member,
+                "value",
+                None,
+            )
+            is not None
+        )
+
+    @staticmethod
+    def _source_capabilities() -> str:
+        return """
+file:
+User-provided files and uploaded enterprise documents.
+
+media:
+Images, screenshots and other visual content.
+
+archive:
+Archived application resources.
+
+repository:
+Source-code repositories and repository content.
+
+database:
+Structured business or application data.
+
+storage:
+External or connected storage systems.
+
+application:
+Connected enterprise applications.
+
+api:
+External API-provided information.
+
+web:
+Current external web information.
+
+local:
+Local resources outside managed application content.
+
+memory:
+Conversation history and previously available context.
+
+unknown:
+No suitable knowledge source.
+""".strip()
+
+    # ==========================================================
+    # Prompt
+    # ==========================================================
+
+    @staticmethod
+    def _build_prompt(
+        *,
+        question: str,
+        context: str | None,
+        document_ids: list[int] | None,
+        image_ids: list[int] | None,
+        repository_id: str | None,
+    ) -> str:
+        sections: list[str] = []
+
+        if context:
+            sections.append(
+                "Conversation context:\n"
+                + context.strip()
+            )
+
+        if document_ids:
+            sections.append(
+                "Explicit document scope:\n"
+                + str(document_ids)
+            )
+        
+        if image_ids:
+            sections.append(
+                "Explicit image scope:\n"
+                + str(image_ids)
+            )
+
+        if repository_id:
+            sections.append(
+                "Explicit repository scope:\n"
+                + str(repository_id)
+            )
+
+        sections.append(
+            "Current request:\n"
+            + question
+        )
+
+        return "\n\n".join(
+            sections
+        )
+
+    # ==========================================================
+    # Scope Enforcement
+    # ==========================================================
+
+    def _apply_scope(
+        *,
+        result: IntentResult,
+        document_ids: list[int] | None,
+        image_ids: list[int] | None,
+        repository_id: str | None,
+    ) -> IntentResult:
+        """
+        Apply application-controlled knowledge scopes.
+
+        The LLM cannot remove an explicitly selected document
+        or repository scope.
+        """
+        
+        # --------------------------------------------------
+        # Explicit image selection
+        # --------------------------------------------------
+
+        if (
+            image_ids
+            and KnowledgeSource.MEDIA not in sources
+        ):
+            sources.append(
+                KnowledgeSource.MEDIA
+            )
+            
+
+        sources = list(
+            result.sources or []
+        )
+
+        # --------------------------------------------------
+        # Explicit document selection
+        # --------------------------------------------------
+
+        if (
+            document_ids
+            and KnowledgeSource.FILE not in sources
+        ):
+            sources.append(
+                KnowledgeSource.FILE
+            )
+
+        # --------------------------------------------------
+        # Explicit repository selection
+        # --------------------------------------------------
+
+        if (
+            repository_id
+            and KnowledgeSource.REPOSITORY not in sources
+        ):
+            sources.append(
+                KnowledgeSource.REPOSITORY
+            )
+
+        return IntentResult(
+            intent=result.intent,
+            operation=result.operation,
+            sources=sources,
+            entities=list(
+                result.entities or []
+            ),
+            filters=dict(
+                result.filters or {}
+            ),
+            metadata=dict(
+                result.metadata or {}
+            ),
+            confidence=result.confidence,
+            reason=result.reason,
+        )
+
+    # ==========================================================
+    # Response Parsing
+    # ==========================================================
+
+    def _parse_response(
+        self,
+        response: str | None,
+    ) -> IntentResult:
+        data = self._parse_json(
+            response
+        )
+
+        if not data:
+            logger.warning(
+                "Intent detector returned invalid JSON."
+            )
+
+            return self._unknown(
+                "Invalid intent detector response."
+            )
+
+        return IntentResult(
+            intent=self._enum(
+                ChatIntent,
+                data.get("intent"),
+                ChatIntent.UNKNOWN,
+            ),
+            operation=self._enum(
+                ChatOperation,
+                data.get("operation"),
+                ChatOperation.UNKNOWN,
+            ),
+            sources=self._sources(
+                data.get("sources")
+            ),
+            entities=self._strings(
+                data.get("entities")
+            ),
+            filters=self._dict(
+                data.get("filters")
+            ),
+            metadata=self._dict(
+                data.get("metadata")
+            ),
+            confidence=self._confidence(
+                data.get("confidence")
+            ),
+            reason=str(
+                data.get(
+                    "reason",
+                    "",
+                )
+            ),
+        )
+
+    # ==========================================================
+    # JSON Parsing
+    # ==========================================================
+
+    @staticmethod
+    def _parse_json(
+        response: str | None,
+    ) -> dict[str, Any] | None:
+
+        if not response:
+            return None
+
+        text = response.strip()
+
+        # --------------------------------------------------
+        # Normal JSON
+        # --------------------------------------------------
+
+        try:
+            value = json.loads(
+                text
+            )
+
+            if isinstance(
+                value,
+                dict,
+            ):
+                return value
+
+        except json.JSONDecodeError:
+            pass
+
+        # --------------------------------------------------
+        # Markdown JSON
+        # --------------------------------------------------
+
+        if "```" in text:
+
+            cleaned = (
+                text
+                .replace(
+                    "```json",
+                    "",
+                )
+                .replace(
+                    "```JSON",
+                    "",
+                )
+                .replace(
+                    "```",
+                    "",
+                )
+                .strip()
+            )
+
+            try:
+                value = json.loads(
+                    cleaned
+                )
+
+                if isinstance(
+                    value,
+                    dict,
+                ):
+                    return value
+
+            except json.JSONDecodeError:
+                pass
+
+        # --------------------------------------------------
+        # Try extracting JSON object from surrounding text
+        # --------------------------------------------------
+
+        start = text.find("{")
+        end = text.rfind("}")
+
+        if (
+            start >= 0
+            and end > start
+        ):
+            candidate = text[
+                start : end + 1
+            ]
+
+            try:
+                value = json.loads(
+                    candidate
+                )
+
+                if isinstance(
+                    value,
+                    dict,
+                ):
+                    return value
+
+            except json.JSONDecodeError:
+                pass
+
+        return None
+
+    # ==========================================================
+    # Enum
+    # ==========================================================
+
+    @staticmethod
+    def _enum(
+        enum_type: Any,
+        value: Any,
+        default: Any,
+    ) -> Any:
 
         if value is None:
             return default
 
         try:
-
             return enum_type(
-                str(value).lower(),
+                str(value)
+                .strip()
+                .lower()
             )
 
-        except Exception:
-
+        except (
+            ValueError,
+            TypeError,
+        ):
             return default
+
+    # ==========================================================
+    # Sources
+    # ==========================================================
+
+    @staticmethod
+    def _sources(
+        value: Any,
+    ) -> list[KnowledgeSource]:
+
+        if not isinstance(
+            value,
+            list,
+        ):
+            return []
+
+        result: list[
+            KnowledgeSource
+        ] = []
+
+        for item in value:
+
+            source = IntentDetector._enum(
+                KnowledgeSource,
+                item,
+                KnowledgeSource.UNKNOWN,
+            )
+
+            if (
+                source
+                != KnowledgeSource.UNKNOWN
+                and source not in result
+            ):
+                result.append(
+                    source
+                )
+
+        return result
+
+    # ==========================================================
+    # Generic Values
+    # ==========================================================
+
+    @staticmethod
+    def _strings(
+        value: Any,
+    ) -> list[str]:
+
+        if not isinstance(
+            value,
+            list,
+        ):
+            return []
+
+        result: list[str] = []
+
+        for item in value:
+
+            if item is None:
+                continue
+
+            text = str(
+                item
+            ).strip()
+
+            if text:
+                result.append(
+                    text
+                )
+
+        return result
+
+    @staticmethod
+    def _dict(
+        value: Any,
+    ) -> dict[str, Any]:
+
+        if isinstance(
+            value,
+            dict,
+        ):
+            return dict(value)
+
+        return {}
+
+    @staticmethod
+    def _confidence(
+        value: Any,
+    ) -> float:
+
+        try:
+            confidence = float(
+                value
+            )
+
+        except (
+            TypeError,
+            ValueError,
+        ):
+            return 0.0
+
+        return max(
+            0.0,
+            min(
+                1.0,
+                confidence,
+            ),
+        )
+
+    # ==========================================================
+    # Fallback
+    # ==========================================================
+
+    @staticmethod
+    def _fallback_for_question(
+        *,
+        question: str,
+        reason: str,
+    ) -> IntentResult:
+        """
+        Safe fallback when the LLM intent detector fails.
+
+        Do not automatically select document retrieval.
+        Explicit document/repository scopes are applied later
+        by _apply_scope().
+        """
+
+        return IntentResult(
+            intent=ChatIntent.UNKNOWN,
+            operation=ChatOperation.UNKNOWN,
+            sources=[],
+            entities=[],
+            filters={},
+            metadata={
+                "fallback": True,
+                "fallback_question": question,
+            },
+            confidence=0.0,
+            reason=reason,
+        )
+
+    @staticmethod
+    def _unknown(
+        reason: str,
+    ) -> IntentResult:
+
+        return IntentResult(
+            intent=ChatIntent.UNKNOWN,
+            operation=ChatOperation.UNKNOWN,
+            sources=[],
+            entities=[],
+            filters={},
+            metadata={},
+            confidence=0.0,
+            reason=reason,
+        )
+
 
 intent_detector = IntentDetector()

@@ -3,59 +3,47 @@ from enum import Enum
 
 class KnowledgeSource(str, Enum):
     """
-    Enterprise knowledge source categories.
+    Generic knowledge-source categories.
 
-    A knowledge source identifies WHERE information
-    is retrieved from.
+    These values describe where information comes from.
+    They are used by the intent layer and knowledge router.
 
-    New connectors should map to one of these
-    categories without changing AIEngine.
+    Connectors/services map themselves to these categories.
+    AIEngine does not need to change when a new connector is added.
     """
 
-    # --------------------------------------------------
-    # User Content
-    # --------------------------------------------------
-
+    # User-provided content
     FILE = "file"
-
     MEDIA = "media"
-
     ARCHIVE = "archive"
 
-    # --------------------------------------------------
-    # Source Code
-    # --------------------------------------------------
-
+    # Source code
     REPOSITORY = "repository"
 
-    # --------------------------------------------------
-    # Databases
-    # --------------------------------------------------
-
+    # Structured data
     DATABASE = "database"
 
-    # --------------------------------------------------
-    # Cloud Storage
-    # --------------------------------------------------
-
+    # External storage/connectors
     STORAGE = "storage"
-
-    # --------------------------------------------------
-    # Enterprise Systems
-    # --------------------------------------------------
-
     APPLICATION = "application"
 
-    # --------------------------------------------------
-    # External
-    # --------------------------------------------------
-
+    # External knowledge
     API = "api"
-
     WEB = "web"
 
+    # Local resources
     LOCAL = "local"
 
+    # Conversation/context
     MEMORY = "memory"
 
     UNKNOWN = "unknown"
+
+    @classmethod
+    def values(cls) -> list[str]:
+        """Return valid source values."""
+        return [
+            source.value
+            for source in cls
+            if source != cls.UNKNOWN
+        ]

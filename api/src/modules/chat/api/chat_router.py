@@ -10,13 +10,14 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from src.core.database import get_db
+from src.core.logging import get_logger
+
 from src.modules.authentication.dependencies import get_current_user
 from src.modules.chat.schemas.requests.chat_request import ChatRequest
 from src.modules.chat.schemas.responses.chat_response import ChatResponse
 from src.modules.chat.services.chat_service import ChatService
 from src.modules.users.models.user_model import User
 
-from src.core.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -44,7 +45,10 @@ def get_chat_service(
     "",
     response_model=ChatResponse,
     summary="Chat with AI",
-    description="Generate an AI response using conversation history and uploaded documents.",
+    description=(
+        "Generate an AI response using conversation history "
+        "and uploaded documents."
+    ),
 )
 async def chat(
     request: ChatRequest,
@@ -57,6 +61,7 @@ async def chat(
         question=request.message,
         user_id=current_user.id,
         document_ids=request.document_ids,
+        image_ids=request.image_ids,
         repository_id=request.repository_id,
         web_search=request.web_search,
     )
@@ -69,7 +74,7 @@ async def chat(
 @router.post(
     "/stream",
     summary="Stream AI response",
-    description="Stream AI tokens using Server-Sent Events (SSE).",
+    description="Stream AI response using Server-Sent Events (SSE).",
 )
 async def stream_chat(
     request: ChatRequest,
@@ -83,7 +88,10 @@ async def stream_chat(
         print("Message:", request.message)
         print("====================================\n")
 
-        logger.debug("Chat stream started.")
+        logger.debug(
+            "Chat stream started | conversation=%s",
+            request.conversation_id,
+        )
 
         try:
 
@@ -92,6 +100,7 @@ async def stream_chat(
                 question=request.message,
                 user_id=current_user.id,
                 document_ids=request.document_ids,
+                image_ids=request.image_ids,
                 repository_id=request.repository_id,
                 web_search=request.web_search,
             ):
@@ -103,13 +112,16 @@ async def stream_chat(
                     event_type,
                 )
 
-                # ------------------------------------------
-                # Token
-                # ------------------------------------------
+                # ==================================================
+                # TOKEN
+                # ==================================================
 
                 if event_type == "token":
 
-                    content = event.get("content", "")
+                    content = event.get(
+                        "content",
+                        "",
+                    )
 
                     payload = "\n".join(
                         f"data: {line}"
@@ -117,39 +129,85 @@ async def stream_chat(
                     )
 
                     yield (
-                        f"event: token\n"
+                        "event: token\n"
                         f"{payload}\n\n"
                     )
 
-                # ------------------------------------------
-                # Sources
-                # ------------------------------------------
+                # ==================================================
+                # SOURCES
+                # ==================================================
 
                 elif event_type == "sources":
 
-                    content = jsonable_encoder(
-                        event.get("content", [])
+                    sources = jsonable_encoder(
+                        event.get(
+                            "content",
+                            [],
+                        )
+                    )
+
+                    # IMPORTANT:
+                    #
+                    # Frontend expects:
+                    #
+                    # {
+                    #     "sources": [...]
+                    # }
+                    #
+                    # chatApi.ts reads:
+                    #
+                    # parsed.sources
+                    #
+                    # Therefore do NOT send the raw list directly.
+
+                    payload = {
+                        "sources": (
+                            sources
+                            if isinstance(
+                                sources,
+                                list,
+                            )
+                            else []
+                        )
+                    }
+
+                    logger.debug(
+                        "Sending sources event | count=%d",
+                        len(payload["sources"]),
                     )
 
                     yield (
                         "event: sources\n"
-                        f"data: {json.dumps(content)}\n\n"
+                        f"data: {json.dumps(payload)}\n\n"
                     )
 
-                # ------------------------------------------
-                # Metadata
-                # ------------------------------------------
+                # ==================================================
+                # METADATA
+                # ==================================================
 
                 elif event_type == "metadata":
 
-                    yield (
-                        "event: metadata\n"
-                        f"data: {json.dumps(event.get('content', {}))}\n\n"
+                    metadata = jsonable_encoder(
+                        event.get(
+                            "content",
+                            {},
+                        )
                     )
 
-                # ------------------------------------------
-                # Done
-                # ------------------------------------------
+                    if not isinstance(
+                        metadata,
+                        dict,
+                    ):
+                        metadata = {}
+
+                    yield (
+                        "event: metadata\n"
+                        f"data: {json.dumps(metadata)}\n\n"
+                    )
+
+                # ==================================================
+                # DONE
+                # ==================================================
 
                 elif event_type == "done":
 
@@ -158,29 +216,54 @@ async def stream_chat(
                         "data: [DONE]\n\n"
                     )
 
+                # ==================================================
+                # UNKNOWN EVENT
+                # ==================================================
+
+                else:
+
+                    logger.warning(
+                        "Unknown streaming event type: %s",
+                        event_type,
+                    )
+
         except CancelledError:
 
-            logger.info("Streaming cancelled by client.")
+            logger.info(
+                "Streaming cancelled by client."
+            )
 
         except Exception as exc:
 
             traceback.print_exc()
-            logger.exception("Streaming chat failed.")
+
+            logger.exception(
+                "Streaming chat failed."
+            )
+
+            error_payload = {
+                "message": str(exc),
+            }
 
             yield (
                 "event: error\n"
-                f"data: {json.dumps({'message': str(exc)})}\n\n"
+                f"data: {json.dumps(error_payload)}\n\n"
             )
 
         finally:
 
-            logger.debug("Chat stream finished.")
+            logger.debug(
+                "Chat stream finished | conversation=%s",
+                request.conversation_id,
+            )
 
     return StreamingResponse(
         event_generator(),
         media_type="text/event-stream; charset=utf-8",
         headers={
-            "Content-Type": "text/event-stream; charset=utf-8",
+            "Content-Type": (
+                "text/event-stream; charset=utf-8"
+            ),
             "Cache-Control": "no-cache, no-transform",
             "Connection": "keep-alive",
             "X-Accel-Buffering": "no",

@@ -120,6 +120,11 @@ class Document(Base):
         ForeignKey("users.id"),
         nullable=False,
     )
+    
+    processing_error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
 
     # =====================================================
     # Timestamps

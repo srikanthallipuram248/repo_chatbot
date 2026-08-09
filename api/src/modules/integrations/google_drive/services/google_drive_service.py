@@ -1,8 +1,10 @@
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
 
 import httpx
+
 from src.modules.integrations.google_drive.constants import (
     GOOGLE_DRIVE_API,
     GOOGLE_EXPORT_TYPES,
@@ -14,31 +16,60 @@ from src.modules.integrations.google_drive.services.google_drive_auth_service im
 
 class GoogleDriveService:
     """
-    Google Drive API Service.
+    Generic Google Drive API service.
 
     Responsibilities
     ----------------
     - List files
     - Search files
-    - Read metadata
-    - Download files (Part 2)
-    - Export Google Workspace files (Part 2)
+    - Read file metadata
+    - Download binary files
+    - Export Google Workspace files
+    - Return normalized file bytes + metadata
+    - Persist downloaded files to disk when required
+
+    This service does NOT:
+    - create database documents
+    - chunk documents
+    - generate embeddings
+    - write to Qdrant
+    - answer chat questions
+
+    Those responsibilities belong to the document processing/indexing
+    pipeline.
     """
+
+    # ==========================================================
+    # Initialization
+    # ==========================================================
 
     def __init__(
         self,
         auth_service: GoogleDriveAuthService,
-    ):
+    ) -> None:
+
         self.auth_service = auth_service
-        self.client = httpx.Client(timeout=60)
-    
-    
+
+        self.client = httpx.Client(
+            timeout=60.0,
+            follow_redirects=True,
+        )
+
+    # ==========================================================
+    # Lifecycle
+    # ==========================================================
+
     def close(self) -> None:
         """Close the underlying HTTP client."""
+
         self.client.close()
-        
+
+    # ==========================================================
+    # File Type Helpers
+    # ==========================================================
+
+    @staticmethod
     def is_folder(
-        self,
         mime_type: str,
     ) -> bool:
         return (
@@ -46,8 +77,23 @@ class GoogleDriveService:
             == "application/vnd.google-apps.folder"
         )
 
+    @classmethod
+    def is_google_workspace_file(
+        cls,
+        mime_type: str,
+    ) -> bool:
+
+        return (
+            mime_type.startswith(
+                "application/vnd.google-apps."
+            )
+            and not cls.is_folder(
+                mime_type
+            )
+        )
+
     # ==========================================================
-    # Internal
+    # Authentication
     # ==========================================================
 
     def _headers(
@@ -55,12 +101,21 @@ class GoogleDriveService:
         account_id: int,
     ) -> dict[str, str]:
 
-        token = self.auth_service.get_valid_access_token(
-            account_id
+        token = (
+            self.auth_service
+            .get_valid_access_token(
+                account_id
+            )
         )
+
+        if not token:
+            raise RuntimeError(
+                "Unable to obtain a valid Google Drive access token."
+            )
 
         return {
             "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
         }
 
     # ==========================================================
@@ -76,7 +131,12 @@ class GoogleDriveService:
         folder_id: str = "root",
     ) -> dict[str, Any]:
 
-        params = {
+        page_size = max(
+            1,
+            min(page_size, 1000),
+        )
+
+        params: dict[str, Any] = {
             "pageSize": page_size,
             "fields": (
                 "nextPageToken,"
@@ -127,10 +187,26 @@ class GoogleDriveService:
         page_size: int = 100,
     ) -> dict[str, Any]:
 
-        keyword = keyword.replace("'", "\\'")
-        params = {
+        keyword = (
+            keyword
+            .strip()
+            .replace("'", "\\'")
+        )
+
+        if not keyword:
+            return {
+                "files": [],
+            }
+
+        page_size = max(
+            1,
+            min(page_size, 1000),
+        )
+
+        params: dict[str, Any] = {
             "pageSize": page_size,
             "fields": (
+                "nextPageToken,"
                 "files("
                 "id,"
                 "name,"
@@ -148,6 +224,7 @@ class GoogleDriveService:
                 "trashed=false "
                 f"and name contains '{keyword}'"
             ),
+            "orderBy": "folder,name",
             "supportsAllDrives": True,
             "includeItemsFromAllDrives": True,
         }
@@ -172,6 +249,11 @@ class GoogleDriveService:
         file_id: str,
     ) -> dict[str, Any]:
 
+        if not file_id:
+            raise ValueError(
+                "Google Drive file_id is required."
+            )
+
         response = self.client.get(
             f"{GOOGLE_DRIVE_API}/files/{file_id}",
             headers=self._headers(account_id),
@@ -195,7 +277,14 @@ class GoogleDriveService:
 
         response.raise_for_status()
 
-        return response.json()
+        metadata = response.json()
+
+        if not metadata.get("id"):
+            raise RuntimeError(
+                "Google Drive returned file metadata without an ID."
+            )
+
+        return metadata
 
     # ==========================================================
     # Get Single File
@@ -211,25 +300,34 @@ class GoogleDriveService:
             account_id=account_id,
             file_id=file_id,
         )
-        
-        
-    
+
+    # ==========================================================
+    # Download Binary File
+    # ==========================================================
+
     def download_file(
         self,
         account_id: int,
         file_id: str,
     ) -> bytes:
         """
-        Download a binary file from Google Drive.
+        Download a normal binary file from Google Drive.
 
-        Examples:
-        - PDF
-        - DOCX
-        - PPTX
-        - XLSX
-        - TXT
-        - CSV
+        Examples
+        --------
+        PDF
+        DOCX
+        PPTX
+        XLSX
+        CSV
+        TXT
+        Images
         """
+
+        if not file_id:
+            raise ValueError(
+                "Google Drive file_id is required."
+            )
 
         response = self.client.get(
             f"{GOOGLE_DRIVE_API}/files/{file_id}",
@@ -243,8 +341,11 @@ class GoogleDriveService:
         response.raise_for_status()
 
         return response.content
-    
-    
+
+    # ==========================================================
+    # Export Google Workspace File
+    # ==========================================================
+
     def export_google_workspace_file(
         self,
         account_id: int,
@@ -252,55 +353,140 @@ class GoogleDriveService:
         mime_type: str,
     ) -> bytes:
         """
-        Export Google Docs/Sheets/Slides.
+        Export Google Docs / Sheets / Slides into a supported
+        downloadable MIME type.
         """
+
+        if not file_id:
+            raise ValueError(
+                "Google Drive file_id is required."
+            )
+
+        if not mime_type:
+            raise ValueError(
+                "Export MIME type is required."
+            )
 
         response = self.client.get(
             f"{GOOGLE_DRIVE_API}/files/{file_id}/export",
             headers=self._headers(account_id),
             params={
                 "mimeType": mime_type,
-                "supportsAllDrives": True,
-            }
+            },
         )
 
         response.raise_for_status()
 
         return response.content
-    
-    def is_google_workspace_file(
-        self,
-        mime_type: str,
-    ) -> bool:
 
-        return (
-            mime_type.startswith(
-                "application/vnd.google-apps."
+    # ==========================================================
+    # Extension Mapping
+    # ==========================================================
+
+    @staticmethod
+    def _extension_for_mime_type(
+        mime_type: str,
+    ) -> str | None:
+
+        return {
+            "application/pdf": ".pdf",
+
+            (
+                "application/"
+                "vnd.openxmlformats-officedocument."
+                "wordprocessingml.document"
+            ): ".docx",
+
+            (
+                "application/"
+                "vnd.openxmlformats-officedocument."
+                "spreadsheetml.sheet"
+            ): ".xlsx",
+
+            (
+                "application/"
+                "vnd.openxmlformats-officedocument."
+                "presentationml.presentation"
+            ): ".pptx",
+
+            "text/plain": ".txt",
+
+            "text/csv": ".csv",
+        }.get(mime_type)
+
+    # ==========================================================
+    # Normalize Exported Metadata
+    # ==========================================================
+
+    @classmethod
+    def _normalize_export_metadata(
+        cls,
+        metadata: dict[str, Any],
+        export_mime_type: str,
+    ) -> dict[str, Any]:
+
+        normalized = dict(metadata)
+
+        original_name = (
+            str(
+                normalized.get(
+                    "name",
+                    "google-drive-file",
+                )
             )
-            and not self.is_folder(mime_type)
+            .strip()
         )
-        
-        
-    
+
+        extension = (
+            cls._extension_for_mime_type(
+                export_mime_type
+            )
+        )
+
+        if (
+            extension
+            and not original_name.lower().endswith(
+                extension
+            )
+        ):
+            normalized["name"] = (
+                f"{original_name}{extension}"
+            )
+
+        normalized["mimeType"] = (
+            export_mime_type
+        )
+
+        return normalized
+
+    # ==========================================================
+    # Get File Bytes
+    # ==========================================================
+
     def get_file_bytes(
         self,
         account_id: int,
         file_id: str,
     ) -> tuple[
-        bytes,
+        bytes | None,
         dict[str, Any],
     ]:
         """
-        Download a file from Google Drive.
+        Resolve a Google Drive file into bytes + normalized metadata.
 
-        Returns
-        -------
-        tuple(bytes, metadata)
+        Normal files
+            ↓
+        Drive media download
 
-        Notes
-        -----
-        Google Workspace files are exported into a supported format.
-        The returned metadata name is updated with the exported extension.
+        Google Docs / Sheets / Slides
+            ↓
+        Google export API
+            ↓
+        Supported MIME format
+
+        Folders
+            ↓
+        No bytes
         """
 
         metadata = self.get_file_metadata(
@@ -308,70 +494,110 @@ class GoogleDriveService:
             file_id=file_id,
         )
 
-        mime_type = metadata["mimeType"]
+        mime_type = (
+            str(
+                metadata.get(
+                    "mimeType",
+                    "",
+                )
+            )
+        )
 
-        if self.is_folder(mime_type):
+        # ------------------------------------------------------
+        # Folder
+        # ------------------------------------------------------
+
+        if self.is_folder(
+            mime_type
+        ):
             return None, metadata
 
-        if self.is_google_workspace_file(mime_type):
+        # ------------------------------------------------------
+        # Google Workspace
+        # ------------------------------------------------------
 
-            export_type = GOOGLE_EXPORT_TYPES.get(mime_type)
+        if self.is_google_workspace_file(
+            mime_type
+        ):
 
-            if export_type is None:
+            export_type = (
+                GOOGLE_EXPORT_TYPES.get(
+                    mime_type
+                )
+            )
+
+            if not export_type:
                 raise ValueError(
-                    f"Unsupported Google Workspace file type: {mime_type}"
+                    "Unsupported Google Workspace "
+                    f"file type: {mime_type}"
                 )
 
-            data = self.export_google_workspace_file(
-                account_id=account_id,
-                file_id=file_id,
-                mime_type=export_type,
+            data = (
+                self.export_google_workspace_file(
+                    account_id=account_id,
+                    file_id=file_id,
+                    mime_type=export_type,
+                )
             )
 
-            extension_map = {
-                "application/pdf": ".pdf",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
-                "text/plain": ".txt",
-            }
-
-            extension = extension_map.get(export_type)
-
-            if extension and not metadata["name"].lower().endswith(extension):
-                metadata["name"] = metadata["name"] + extension
-
-            metadata["mimeType"] = export_type
-
-        else:
-
-            data = self.download_file(
-                account_id=account_id,
-                file_id=file_id,
+            metadata = (
+                self._normalize_export_metadata(
+                    metadata,
+                    export_type,
+                )
             )
+
+            return data, metadata
+
+        # ------------------------------------------------------
+        # Normal binary file
+        # ------------------------------------------------------
+
+        data = self.download_file(
+            account_id=account_id,
+            file_id=file_id,
+        )
 
         return data, metadata
-    
-    
+
+    # ==========================================================
+    # Download To Path
+    # ==========================================================
+
     def download_to_path(
         self,
         account_id: int,
         file_id: str,
         output_path: str,
     ) -> Path:
+        """
+        Download/import a Drive file to a local path.
 
-        data, _ = self.get_file_bytes(
-            account_id,
-            file_id,
+        Folders cannot be downloaded as files.
+        """
+
+        data, metadata = self.get_file_bytes(
+            account_id=account_id,
+            file_id=file_id,
         )
 
-        path = Path(output_path)
+        if data is None:
+            raise ValueError(
+                "The selected Google Drive item is a folder "
+                "and cannot be downloaded as a document."
+            )
+
+        path = Path(
+            output_path
+        )
 
         path.parent.mkdir(
             parents=True,
             exist_ok=True,
         )
 
-        path.write_bytes(data)
+        path.write_bytes(
+            data
+        )
 
         return path

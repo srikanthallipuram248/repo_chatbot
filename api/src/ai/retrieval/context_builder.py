@@ -1,24 +1,30 @@
 from __future__ import annotations
 
-import re
 from typing import Any
 
 
 class ContextBuilder:
     """
-    Build LLM context from retrieved documents.
+    Build bounded, source-aware context for the LLM.
 
-    Responsibilities
-    ----------------
-    - Clean retrieved text
-    - Remove duplicate chunks
-    - Enforce context size limits
-    - Build source metadata
+    Input:
+        Ranked retrieval chunks.
+
+    Output:
+        - Grounded context
+        - Source metadata
+        - Retrieval statistics
+
+    Designed for:
+        documents
+        repositories
+        Google Drive
+        databases
+        images
+        future knowledge sources
     """
 
     DEFAULT_MAX_CONTEXT_CHARS = 30_000
-    MIN_CHUNK_LENGTH = 30
-    MAX_CHUNK_SIZE = 4000
 
     def build(
         self,
@@ -27,342 +33,348 @@ class ContextBuilder:
         max_context_chars: int | None = None,
     ) -> dict[str, Any]:
         """
-        Build LLM context and source metadata.
+        Build bounded LLM context from ranked evidence.
         """
 
         if not documents:
-            return self._empty_result()
+            return self._empty()
 
-        documents = sorted(
+        max_chars = max(
+            1,
+            max_context_chars
+            or self.DEFAULT_MAX_CONTEXT_CHARS,
+        )
+
+        ranked = sorted(
             documents,
-            key=lambda item: (
-                item.get("reranker_score")
-                or item.get("hybrid_score")
-                or item.get("vector_score")
-                or 0.0
-            ),
+            key=self._score,
             reverse=True,
         )
 
-        max_chars = (
-            max_context_chars
-            or self.DEFAULT_MAX_CONTEXT_CHARS
-        )
-
-        context_parts: list[str] = []
+        parts: list[str] = []
         sources: list[dict[str, Any]] = []
 
         seen_chunks: set[str] = set()
-        seen_documents: set[Any] = set()
-        seen_texts: set[str] = set()
-
         current_size = 0
 
-        for document in documents:
+        for document in ranked:
 
-            cleaned_text = self._prepare_chunk(
-                document=document,
-                seen_chunks=seen_chunks,
-                seen_texts=seen_texts,
-            )
-
-            if cleaned_text is None:
+            if self._is_duplicate(
+                document,
+                seen_chunks,
+            ):
                 continue
 
-            if current_size + len(cleaned_text) > max_chars:
-                break
-
-            knowledge_type = document.get(
-                "knowledge_type",
-                "document",
+            text = self._text(
+                document
             )
 
-            filename = (
-                document.get("filename")
-                or "Unknown"
-            )
+            if not text:
+                continue
 
-            title = document.get("title")
-
-            page = document.get("page_number")
-
-            header_lines = [
-                f"Knowledge Type: {knowledge_type.title()}",
-                f"File: {filename}",
-            ]
-
-            if title:
-                header_lines.append(f"Title: {title}")
-
-            if page:
-                header_lines.append(f"Page: {page}")
-
-            header_lines.append("")
-
-            context_parts.append(
-                "\n".join(header_lines)
-                + "\n"
-                + cleaned_text
-            )
-            
-            current_size += len(cleaned_text)
-
-            source = self._build_source(
+            block = self._format_block(
                 document,
-                seen_documents,
+                text,
             )
 
-            if source is not None:
-                sources.append(source)
+            block_size = len(block)
+
+            if (
+                current_size + block_size
+                > max_chars
+            ):
+                continue
+
+            parts.append(block)
+
+            current_size += block_size
+
+            sources.append(
+                self._source(
+                    document
+                )
+            )
 
         return {
-            "context": "\n\n".join(context_parts),
+            "context": "\n\n".join(parts),
             "sources": sources,
             "statistics": {
-                "chunks": len(context_parts),
+                "chunks": len(parts),
                 "sources": len(sources),
                 "characters": current_size,
+                "max_context_chars": max_chars,
             },
         }
 
-        This
+    # =========================================================
+    # Duplicate Detection
+    # =========================================================
 
-    def _prepare_chunk(
-        self,
-        *,
+    @staticmethod
+    def _is_duplicate(
         document: dict[str, Any],
         seen_chunks: set[str],
-        seen_texts: set[str],
-    ) -> str | None:
+    ) -> bool:
         """
-        Validate, clean and deduplicate a chunk.
+        Remove duplicate chunks while preserving ranking.
         """
 
-        chunk_id = document.get("chunk_id")
-
-        if chunk_id in seen_chunks:
-            return None
-
-        seen_chunks.add(chunk_id)
-
-        knowledge_type = document.get(
-            "knowledge_type",
-            "document",
+        chunk_id = document.get(
+            "chunk_id"
         )
 
-        if knowledge_type == "image":
+        if chunk_id is None:
+            return False
 
-            sections = []
+        key = str(chunk_id)
 
-            if document.get("image_summary"):
-                sections.append(
-                    "Image Summary:\n"
-                    + document["image_summary"]
-                )
+        if key in seen_chunks:
+            return True
 
-            if document.get("caption"):
-                sections.append(
-                    "Caption:\n"
-                    + document["caption"]
-                )
+        seen_chunks.add(key)
 
-            if document.get("ocr_text"):
-                sections.append(
-                    "OCR Text:\n"
-                    + document["ocr_text"]
-                )
+        return False
 
-            if document.get("text"):
-                sections.append(
-                    "Additional Content:\n"
-                    + document["text"]
-                )
+    # =========================================================
+    # Text
+    # =========================================================
 
-            text = "\n\n".join(sections)
-
-        else:
-
-            text = document.get("text") or ""
-
-        text = self._clean_text(text)
-        
-
-        if len(text) > self.MAX_CHUNK_SIZE:
-            text = text[:self.MAX_CHUNK_SIZE]
-
-        if len(text) < self.MIN_CHUNK_LENGTH:
-            return None
-
-        normalized = text.lower()
-
-        if normalized in seen_texts:
-            return None
-
-        seen_texts.add(normalized)
-
-        return text
-
-    def _build_source(
-        self,
+    @staticmethod
+    def _text(
         document: dict[str, Any],
-        seen_documents: set[Any],
-    ) -> dict[str, Any] | None:
+    ) -> str:
         """
-        Build source metadata.
+        Resolve the actual evidence text.
+
+        `text` is preferred because it is the canonical
+        indexed chunk field.
         """
 
-        document_id = document.get("document_id")
-        repository_id = document.get("repository_id")
-
-        unique_key = (
-            document_id
-            if document_id is not None
-            else (
-                str(repository_id),
-                document.get("filename"),
-            )
+        text = (
+            document.get("text")
+            or document.get("content")
+            or ""
         )
 
-        if unique_key in seen_documents:
-            return None
+        if not isinstance(
+            text,
+            str,
+        ):
+            return ""
 
-        seen_documents.add(unique_key)
+        return text.strip()
+
+    # =========================================================
+    # Score
+    # =========================================================
+
+    @staticmethod
+    def _score(
+        document: dict[str, Any],
+    ) -> float:
+        """
+        Resolve ranking score.
+
+        The reranker is the final ranking signal.
+        """
+
+        for field in (
+            "reranker_score",
+            "hybrid_score",
+            "vector_score",
+            "bm25_normalized",
+            "rrf_score",
+        ):
+            value = document.get(
+                field
+            )
+
+            if value is None:
+                continue
+
+            try:
+                return float(value)
+
+            except (
+                TypeError,
+                ValueError,
+            ):
+                continue
+
+        return 0.0
+
+    # =========================================================
+    # Context Formatting
+    # =========================================================
+
+    @classmethod
+    def _format_block(
+        cls,
+        document: dict[str, Any],
+        text: str,
+    ) -> str:
+        """
+        Format one evidence block for the LLM.
+
+        Metadata is kept compact so most of the context
+        budget remains available for actual document text.
+        """
+
+        metadata = dict(
+            document.get(
+                "metadata"
+            )
+            or {}
+        )
+
+        knowledge_type = (
+            document.get(
+                "knowledge_type"
+            )
+            or metadata.get(
+                "source_type"
+            )
+            or "document"
+        )
+
+        filename = (
+            document.get(
+                "filename"
+            )
+            or document.get(
+                "title"
+            )
+            or metadata.get(
+                "filename"
+            )
+            or "Unknown"
+        )
+
+        lines = [
+            f"Source Type: {knowledge_type}",
+            f"File: {filename}",
+        ]
+
+        fields = (
+            ("title", "Title"),
+            ("page_number", "Page"),
+            ("sheet_name", "Sheet"),
+            ("row_start", "Row Start"),
+            ("row_end", "Row End"),
+            ("file_path", "Path"),
+            ("line_start", "Line Start"),
+            ("line_end", "Line End"),
+        )
+
+        for field, label in fields:
+
+            value = document.get(
+                field
+            )
+
+            if value is None:
+                value = metadata.get(
+                    field
+                )
+
+            if value is not None:
+                lines.append(
+                    f"{label}: {value}"
+                )
+
+        lines.append("")
+        lines.append(text)
+
+        return "\n".join(lines)
+
+    # =========================================================
+    # Source Metadata
+    # =========================================================
+
+    @classmethod
+    def _source(
+        cls,
+        document: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        metadata = dict(
+            document.get(
+                "metadata"
+            )
+            or {}
+        )
 
         return {
-            # -------------------------------------------------
-            # IDs
-            # -------------------------------------------------
-            "document_id": document_id,
-
-            "repository_id": (
-                str(repository_id)
-                if repository_id
-                else None
+            "document_id": document.get(
+                "document_id"
             ),
-
-            "drive_file_id": document.get(
-                "drive_file_id"
+            "chunk_id": document.get(
+                "chunk_id"
             ),
-
-            "chunk_id": (
-                str(document.get("chunk_id"))
-                if document.get("chunk_id")
-                else None
-            ),
-
             "chunk_index": document.get(
                 "chunk_index"
             ),
-
-            # -------------------------------------------------
-            # File Information
-            # -------------------------------------------------
             "filename": (
-                document.get("filename")
-                or document.get("title")
+                document.get(
+                    "filename"
+                )
+                or document.get(
+                    "title"
+                )
             ),
-
-            "title": document.get("title"),
-
-            "file_type": document.get(
-                "file_type"
+            "title": document.get(
+                "title"
             ),
-
-            "extension": document.get(
-                "extension"
-            ),
-
             "knowledge_type": document.get(
                 "knowledge_type",
                 "document",
             ),
-
-            # -------------------------------------------------
-            # Location
-            # -------------------------------------------------
             "page_number": document.get(
                 "page_number"
             ),
-
-            # -------------------------------------------------
-            # Scores
-            # -------------------------------------------------
-            "score": (
-                document.get("reranker_score")
-                or document.get("hybrid_score")
-                or document.get("vector_score")
-                or 0.0
+            "repository_id": document.get(
+                "repository_id"
             ),
-
-            "reranker_score": document.get(
-                "reranker_score"
+            "drive_file_id": document.get(
+                "drive_file_id"
             ),
-
-            "hybrid_score": document.get(
-                "hybrid_score"
+            "file_type": document.get(
+                "file_type"
             ),
-
+            "extension": document.get(
+                "extension"
+            ),
+            "score": cls._score(
+                document
+            ),
             "vector_score": document.get(
                 "vector_score"
             ),
-
             "bm25_score": document.get(
                 "bm25_score"
             ),
-
-            # -------------------------------------------------
-            # Future Fields
-            # -------------------------------------------------
-            "image_summary": document.get(
-                "image_summary"
+            "hybrid_score": document.get(
+                "hybrid_score"
             ),
-
-            "caption": document.get(
-                "caption"
+            "reranker_score": document.get(
+                "reranker_score"
             ),
-
-            "ocr_text": document.get(
-                "ocr_text"
-            ),
+            "metadata": metadata,
         }
-    
-    @staticmethod
-    def _clean_text(
-        text: str,
-    ) -> str:
-        """
-        Normalize whitespace.
-        """
 
-        text = text.strip()
-
-        text = re.sub(
-            r"\r\n?",
-            "\n",
-            text,
-        )
-
-        text = re.sub(
-            r"[ \t]+",
-            " ",
-            text,
-        )
-
-        text = re.sub(
-            r"\n{3,}",
-            "\n\n",
-            text,
-        )
-
-        return text
+    # =========================================================
+    # Empty
+    # =========================================================
 
     @staticmethod
-    def _empty_result() -> dict[str, Any]:
-        """
-        Empty context response.
-        """
-
+    def _empty() -> dict[str, Any]:
         return {
             "context": "",
             "sources": [],
+            "statistics": {
+                "chunks": 0,
+                "sources": 0,
+                "characters": 0,
+                "max_context_chars": 0,
+            },
         }

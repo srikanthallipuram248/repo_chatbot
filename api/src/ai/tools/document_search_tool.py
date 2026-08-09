@@ -1,54 +1,89 @@
 """
-Enterprise Document Search Tool
+Generic enterprise document / knowledge search tool.
+
+Pipeline:
+
+Query
+  ↓
+Scoped Hybrid Retrieval
+  ↓
+Cross-Encoder Reranking
+  ↓
+Deduplication
+  ↓
+Final Scoring
+  ↓
+Context Building
+  ↓
+Context + Sources + Ranked Documents
 """
-import time
+
+from __future__ import annotations
+
 import logging
+import time
 from typing import Any
+
+from sqlalchemy.orm import Session
 
 from src.ai.retrieval.context_builder import ContextBuilder
 from src.ai.retrieval.hybrid_search_service import HybridSearchService
 from src.ai.retrieval.reranker_service import RerankerService
 from src.ai.tools.base_tool import BaseTool
-
-from src.core.logging import get_logger
-
 from src.core.config import settings
-logger = get_logger(__name__)
 
+
+logger = logging.getLogger(__name__)
 
 
 class DocumentSearchTool(BaseTool):
     """
-    Enterprise document retrieval pipeline.
+    Generic enterprise knowledge retrieval capability.
 
-    Pipeline
-    --------
-        Query
-          │
-          ▼
-    Hybrid Search
-          │
-          ▼
-      Re-ranking
-          │
-          ▼
-    Context Builder
-          │
-          ▼
-    Return Context + Sources
+    This tool is responsible for:
+
+    1. Building retrieval filters.
+    2. Running hybrid semantic + lexical search.
+    3. Reranking retrieved chunks.
+    4. Removing duplicate chunks.
+    5. Building final context.
+    6. Returning supporting sources.
     """
 
-    MIN_DOCUMENT_RELEVANCE = settings.ai.MIN_DOCUMENT_RELEVANCE
     DEFAULT_RETRIEVAL_LIMIT = 50
+    DEFAULT_TOP_K = 8
 
-    _hybrid_search = HybridSearchService()
-    _reranker = RerankerService()
-    _context_builder = ContextBuilder()
+    def __init__(
+        self,
+        db: Session,
+    ) -> None:
+        """
+        Initialize document search.
 
-    def __init__(self) -> None:
-        self.hybrid_search = self._hybrid_search
-        self.reranker = self._reranker
-        self.context_builder = self._context_builder
+        The database session is required because BM25 retrieval
+        uses PostgreSQL document chunks as an independent lexical
+        retrieval corpus.
+        """
+
+        self.db = db
+
+        self.hybrid_search = HybridSearchService(
+            db=db,
+        )
+
+        self.reranker = RerankerService()
+
+        self.context_builder = ContextBuilder()
+
+        self.min_relevance = getattr(
+            settings.ai,
+            "MIN_DOCUMENT_RELEVANCE",
+            0.0,
+        )
+
+    # =========================================================
+    # Metadata
+    # =========================================================
 
     @property
     def name(self) -> str:
@@ -57,86 +92,87 @@ class DocumentSearchTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Search documents, OCR images, Google Drive files, "
-            "repositories and future knowledge sources using "
-            "hybrid semantic retrieval."
+            "Search enterprise knowledge using semantic and "
+            "keyword retrieval with optional document, "
+            "repository, file and knowledge-type scopes."
         )
 
-    # ---------------------------------------------------------
+    # =========================================================
     # Execute
-    # ---------------------------------------------------------
+    # =========================================================
 
     async def execute(
         self,
         *,
-        query: str,
+        query: str | None = None,
+        question: str | None = None,
         document_ids: list[int] | None = None,
         repository_id: str | None = None,
         knowledge_type: str | list[str] | None = None,
         filename: str | None = None,
-        limit: int = 50,
-        top_k: int = 8,
-    ):
+        limit: int = DEFAULT_RETRIEVAL_LIMIT,
+        top_k: int = DEFAULT_TOP_K,
+    ) -> dict[str, Any]:
         """
-        Execute the retrieval pipeline.
+        Execute enterprise document retrieval.
+
+        Supports:
+
+        - semantic search
+        - BM25 lexical search
+        - exact technical terms
+        - document scoping
+        - repository scoping
+        - filename scoping
+        - knowledge-type scoping
+        - reranking
+        - source generation
         """
 
-        query = (query or "").strip()
+        query = (
+            query
+            or question
+            or ""
+        ).strip()
 
         if not query:
-            logger.warning("Empty search query.")
             return self._empty_result()
 
-        logger.info(
-            "Searching documents for query: %s",
-            query,
-        )
+        if limit <= 0:
+            limit = self.DEFAULT_RETRIEVAL_LIMIT
+
+        if top_k <= 0:
+            top_k = self.DEFAULT_TOP_K
 
         started = time.perf_counter()
-        
-        print("\n==============================")
-        print("DOCUMENT SEARCH TOOL")
-        print("Query:", query)
-        print("Document IDs:", document_ids)
-        print("Repository ID:", repository_id)
-        print("==============================")
 
-        filters: dict[str, Any] = {}
+        # =====================================================
+        # Build Retrieval Filters
+        # =====================================================
 
-        if document_ids:
-            filters["document_ids"] = document_ids
+        filters = self._build_filters(
+            document_ids=document_ids,
+            repository_id=repository_id,
+            knowledge_type=knowledge_type,
+            filename=filename,
+        )
 
-        if repository_id:
-            filters["repository_id"] = repository_id
-
-        if knowledge_type:
-            filters["knowledge_type"] = knowledge_type
-        
-        if filename:
-
-            filename = filename.strip()
-
-            if filename:
-                filters["filename"] = filename
-
-        if not filters:
-            filters = None
+        logger.info(
+            "Knowledge search started | "
+            "query=%r | filters=%s | limit=%d | top_k=%d",
+            query,
+            filters,
+            limit,
+            top_k,
+        )
 
         try:
 
-            # ---------------------------------------------
-            # Hybrid Search
-            # ---------------------------------------------
+            # =================================================
+            # 1. Hybrid Retrieval
+            # =================================================
 
-            logger.info(
-                "Document search started | query=%s",
-                query,
-            )
-
-            print("\nFilters:")
-            print(filters)
-
-            retrieved_chunks = self.hybrid_search.search(
+            retrieved = self.hybrid_search.search(
                 query=query,
                 limit=max(
                     limit,
@@ -144,556 +180,777 @@ class DocumentSearchTool(BaseTool):
                 ),
                 filters=filters,
             )
-            
-            # ---------------------------------------------
-            # Improve image ranking
-            # ---------------------------------------------
-
-            query_lower = query.lower()
-
-            for chunk in retrieved_chunks:
-
-                if chunk.get("knowledge_type") != "image":
-                    continue
-
-                searchable_text = " ".join(
-                    filter(
-                        None,
-                        [
-                            chunk.get("image_summary"),
-                            chunk.get("ocr_text"),
-                            chunk.get("caption"),
-                            chunk.get("text"),
-                            chunk.get("title"),
-                            chunk.get("filename"),
-                        ],
-                    )
-                ).lower()
-
-                matches = sum(
-                    1
-                    for word in query_lower.split()
-                    if word in searchable_text
-                )
-
-                if matches:
-                    chunk["hybrid_score"] = (
-                        chunk.get("hybrid_score", 0)
-                        + min(matches * 0.08, 0.30)
-                    )
-            
-            print("\nRetrieved:", len(retrieved_chunks))
-
-            for i, chunk in enumerate(retrieved_chunks[:5]):
-                print(f"\nChunk {i+1}")
-                print("Document:", chunk.get("document_id"))
-                print("Filename:", chunk.get("filename"))
-                print("Repository:", chunk.get("repository_id"))
-                print("Hybrid:", chunk.get("hybrid_score"))
-                print("Vector:", chunk.get("vector_score"))
-                print("BM25:", chunk.get("bm25_score"))
-            
-            knowledge_types: dict[str, int] = {}
-            
-            file_types: dict[str, int] = {}
-
-            extensions: dict[str, int] = {}
-            repositories: dict[str, int] = {}
-            drive_files = 0
-            image_files = 0
-            document_files = 0
-
-            for chunk in retrieved_chunks:
-
-                chunk_knowledge_type = chunk.get(
-                    "knowledge_type",
-                    "document",
-                )
-
-                knowledge_types[chunk_knowledge_type] = (
-                    knowledge_types.get(
-                        chunk_knowledge_type,
-                        0,
-                    )
-                    + 1
-                )
-
-                file_type = (
-                    chunk.get("file_type")
-                    or "unknown"
-                )
-
-                file_types[file_type] = (
-                    file_types.get(
-                        file_type,
-                        0,
-                    )
-                    + 1
-                )
-
-                extension = (
-                    chunk.get("extension")
-                    or "unknown"
-                )
-
-                extensions[extension] = (
-                    extensions.get(
-                        extension,
-                        0,
-                    )
-                    + 1
-                )
-
-                repository = chunk.get("repository_id")
-
-                if repository:
-                    repositories[repository] = (
-                        repositories.get(repository, 0) + 1
-                    )
-
-                if chunk.get("drive_file_id"):
-                    drive_files += 1
-
-                if chunk_knowledge_type == "image":
-                    image_files += 1
-                else:
-                    document_files += 1
 
             logger.info(
-                "Knowledge Types : %s",
-                knowledge_types,
+                "Hybrid retrieval | candidates=%d",
+                len(retrieved),
             )
 
-            logger.info(
-                "File Types : %s",
-                file_types,
-            )
-
-            logger.info(
-                "Extensions : %s",
-                extensions,
-            )
-            
-            logger.info(
-                "Repository Results : %d",
-                len(repositories),
-            )
-
-            logger.info(
-                "Google Drive Results : %d",
-                drive_files,
-            )
-
-            logger.info(
-                "Image Results : %d",
-                image_files,
-            )
-
-            logger.info(
-                "Document Results : %d",
-                document_files,
-            )
-            
-            logger.info("Retrieved %d chunks", len(retrieved_chunks))
-
-            for chunk in retrieved_chunks:
-                logger.info(
-                    "Doc=%s Hybrid=%.4f Vector=%.4f BM25=%.4f",
-                    chunk.get("document_id"),
-                    chunk.get("hybrid_score", 0),
-                    chunk.get("vector_score", 0),
-                    chunk.get("bm25_score", 0),
-                )
-
-            logger.info(
-                "Hybrid search completed | retrieved=%d",
-                len(retrieved_chunks),
-            )
-
-            logger.info("=" * 80)
-            logger.info("QUERY: %s", query)
-            logger.info("Retrieved %d chunks", len(retrieved_chunks))
-
-            for i, chunk in enumerate(retrieved_chunks, start=1):
-                logger.info(
-                    "[%d] [%s] %s | hybrid=%.4f | reranker=%.4f",
-                    i,
-                    chunk.get(
-                        "knowledge_type",
-                        "document",
-                    ),
-                    chunk.get("title"),
-                    chunk.get(
-                        "hybrid_score",
-                        0,
-                    ),
-                    chunk.get(
-                        "reranker_score",
-                        0,
-                    ),
-                )
-
-            logger.info("=" * 80)
-
-            if not retrieved_chunks:
+            if not retrieved:
 
                 logger.info(
-                    "No documents found for query: %s",
+                    "No documents retrieved | query=%r",
                     query,
                 )
 
-                return self._empty_result()
+                return self._empty_result(
+                    elapsed_ms=self._elapsed(
+                        started
+                    )
+                )
 
-            # ---------------------------------------------
-            # Re-ranking
-            # ---------------------------------------------
+            # =================================================
+            # 2. Reranking
+            # =================================================
 
-            reranked_chunks = self.reranker.rerank(
+            reranked = self.reranker.rerank(
                 query=query,
-                documents=retrieved_chunks,
+                documents=retrieved,
                 top_k=top_k,
             )
-            
-            reranked_chunks.sort(
-                key=lambda item: (
-                    item.get("reranker_score")
-                    or item.get("hybrid_score")
-                    or 0.0
-                ),
-                reverse=True,
-            )
-            
-            print("\nRERANK RESULTS")
-
-            for chunk in reranked_chunks:
-                print(
-                    chunk.get("filename"),
-                    chunk.get("reranker_score")
-                )
-            
-            
-            logger.info("=" * 80)
-
-            logger.info("RERANK RESULTS")
-
-            for chunk in reranked_chunks:
-
-                logger.info(
-                    "%s | %.4f",
-                    chunk.get("filename"),
-                    chunk.get("reranker_score", 0),
-                )
-
-            logger.info("=" * 80)
-            
-            
-            logger.debug(
-                "Reranker returned %d chunks.",
-                len(reranked_chunks),
-            )
-            # ---------------------------------------------
-            # Remove duplicates
-            # ---------------------------------------------
-            
-            is_image_search = False
-
-            if isinstance(
-                knowledge_type,
-                str,
-            ):
-                is_image_search = (
-                    knowledge_type == "image"
-                )
-
-            elif isinstance(
-                knowledge_type,
-                list,
-            ):
-                is_image_search = (
-                    "image" in knowledge_type
-                )
-
-            if is_image_search:
-
-                threshold = 0.10
-
-            else:
-
-                threshold = (
-                    self.MIN_DOCUMENT_RELEVANCE
-                    or 0.25
-                )
-
-            reranked_chunks = self._deduplicate(
-                reranked_chunks
-            )
-            print("\nThreshold:", threshold)
-            reranked_chunks = [
-                chunk
-                for chunk in reranked_chunks
-                if chunk.get(
-                    "reranker_score",
-                    chunk.get("hybrid_score", 0),
-                ) >= threshold
-            ]
 
             logger.info(
-                "Relevant chunks after filtering: %d",
-                len(reranked_chunks),
+                "Reranking | candidates=%d returned=%d",
+                len(retrieved),
+                len(reranked),
             )
 
-            if not reranked_chunks:
-                return self._empty_result()
-            logger.debug(
-                "After deduplication | chunks=%d",
-                len(reranked_chunks),
+            if not reranked:
+
+                logger.info(
+                    "Reranker returned no results | query=%r",
+                    query,
+                )
+
+                return self._empty_result(
+                    elapsed_ms=self._elapsed(
+                        started
+                    )
+                )
+
+            # =================================================
+            # 3. Deduplicate
+            # =================================================
+
+            reranked = self._deduplicate(
+                reranked
             )
 
-            # ---------------------------------------------
-            # Relevance Validation
-            # ---------------------------------------------
+            # =================================================
+            # 4. Final Scoring
+            # =================================================
 
-            top_document = reranked_chunks[0]
+            reranked = self._apply_final_scores(
+                documents=reranked,
+                explicit_scope=bool(
+                    document_ids
+                    or repository_id
+                    or knowledge_type
+                    or filename
+                ),
+            )
 
-            top_score = float(
-                top_document.get(
-                    "reranker_score",
-                    top_document.get(
-                        "hybrid_score",
-                        0.0,
+            if not reranked:
+
+                logger.info(
+                    "All results removed by relevance filtering | "
+                    "query=%r",
+                    query,
+                )
+
+                return self._empty_result(
+                    elapsed_ms=self._elapsed(
+                        started
+                    )
+                )
+
+            # =================================================
+            # 5. Context Building
+            # =================================================
+
+            context_result = (
+                self.context_builder.build(
+                    reranked
+                )
+            )
+
+            context = str(
+                context_result.get(
+                    "context",
+                    "",
+                )
+                or ""
+            ).strip()
+
+            sources = (
+                context_result.get(
+                    "sources"
+                )
+                or []
+            )
+
+            # =================================================
+            # 6. Statistics
+            # =================================================
+
+            elapsed_ms = self._elapsed(
+                started
+            )
+
+            statistics = self._statistics(
+                chunks=reranked,
+                retrieved_count=len(
+                    retrieved
+                ),
+                elapsed_ms=elapsed_ms,
+            )
+
+            logger.info(
+                "Knowledge search completed | "
+                "query=%r | retrieved=%d | returned=%d | "
+                "sources=%d | context=%d chars | "
+                "latency=%.2f ms",
+                query,
+                len(retrieved),
+                len(reranked),
+                len(sources),
+                len(context),
+                elapsed_ms,
+            )
+
+            # =================================================
+            # Important Retrieval Diagnostics
+            # =================================================
+
+            if reranked:
+
+                top = reranked[0]
+
+                logger.info(
+                    "Top document result | "
+                    "chunk_id=%s | document_id=%s | "
+                    "filename=%s | page=%s | "
+                    "vector=%.4f | bm25=%.4f | "
+                    "hybrid=%.4f | reranker=%.4f",
+                    top.get(
+                        "chunk_id"
+                    ),
+                    top.get(
+                        "document_id"
+                    ),
+                    top.get(
+                        "filename"
+                    ),
+                    top.get(
+                        "page_number"
+                    ),
+                    self._float(
+                        top.get(
+                            "vector_score"
+                        )
+                    ),
+                    self._float(
+                        top.get(
+                            "bm25_normalized"
+                        )
+                    ),
+                    self._float(
+                        top.get(
+                            "hybrid_score"
+                        )
+                    ),
+                    self._float(
+                        top.get(
+                            "reranker_score"
+                        )
                     ),
                 )
-            )
 
-            logger.info(
-                "Top score %.4f (threshold %.4f)",
-                top_score,
-                threshold,
-            )
-
-            logger.info(
-                "Top reranker score: %.4f",
-                top_score,
-            )
-
-            
-            # Reject only when the reranker finds essentially nothing.
-            # The BAAI/bge-reranker-v2-m3 model produces raw scores, which
-            # are often well below 0.2 even for relevant documents.
-
-            if top_score < threshold:
-
-                logger.info(
-                    "Rejected retrieved context."
-                )
-
-                logger.info(
-                    "Top score %.4f below threshold %.4f",
-                    top_score,
-                    threshold,
-                )
-
-                return self._empty_result()
-
-            logger.info(
-                "Accepted retrieved context."
-            )
-
-            logger.info(
-                "Using retrieved repository context. Top score %.6f",
-                top_score,
-            )
-
-            # ---------------------------------------------
-            # Debug Logging
-            # ---------------------------------------------
-
-            if logger.isEnabledFor(logging.DEBUG):
-
-                logger.debug("=" * 80)
-                logger.debug("Question: %s", query)
-                logger.info(
-                    "Retrieved %d chunks from hybrid search",
-                    len(retrieved_chunks),
-                )
-
-                for index, chunk in enumerate(
-                    reranked_chunks,
-                    start=1,
-                ):
-
-                    logger.debug("-" * 80)
-                    logger.debug(
-                        "Rank: %d",
-                        index,
-                    )
-                    logger.debug(
-                        "Document: %s",
-                        chunk.get("title"),
-                    )
-                    logger.debug(
-                        "Page: %s",
-                        chunk.get("page_number"),
-                    )
-                    logger.debug(
-                        "Hybrid Score: %.4f",
-                        chunk.get("hybrid_score", 0.0),
-                    )
-
-                    logger.debug(
-                        "Reranker Score: %.4f",
-                        chunk.get("reranker_score", 0.0),
-                    )
-
-            # ---------------------------------------------
-            # Context Building
-            # ---------------------------------------------
-            reranked_chunks.sort(
-                key=lambda item: (
-                    item.get("reranker_score")
-                    or item.get("hybrid_score")
-                    or 0.0
-                ),
-                reverse=True,
-            )
-
-            context = self.context_builder.build(
-                reranked_chunks
-            )
-            logger.info(
-                "Context Preview:\n%s",
-                context["context"][:1000],
-            )
-
-            logger.info(
-                "Context built | length=%d sources=%d chunks=%d",
-                len(context["context"]),
-                len(context["sources"]),
-                len(reranked_chunks),
-            )
-
-            logger.debug(
-                "Context length: %d characters",
-                len(context["context"]),
-            )
-
-            logger.info(
-                "Document retrieval completed successfully."
-            )
-
-            logger.info(
-                "Document retrieval succeeded | context=%d sources=%d documents=%d",
-                len(context["context"]),
-                len(context["sources"]),
-                len(reranked_chunks),
-            )
-            
-            logger.info(
-                "Image Chunks : %d",
-                knowledge_types.get(
-                    "image",
-                    0,
-                ),
-            )
-
-            logger.info(
-                "Document Chunks : %d",
-                knowledge_types.get(
-                    "document",
-                    0,
-                ),
-            )
-            
-            logger.info(
-                "Document search completed in %.2f ms",
-                (time.perf_counter() - started) * 1000,
-            )
+            # =================================================
+            # Final Result
+            # =================================================
 
             return {
-                "context": context["context"],
-                "sources": context["sources"],
-                "documents": reranked_chunks,
-                "documents_found": bool(context["context"].strip()),
-                "statistics": {
-                    "retrieved_count": len(retrieved_chunks),
-                    "returned_count": len(reranked_chunks),
-                    "knowledge_types": knowledge_types,
-                    "file_types": file_types,
-                    "extensions": extensions,
-                    "repositories": repositories,
-                    "image_results": image_files,
-                    "document_results": document_files,
-                    "drive_results": drive_files,
-                    "elapsed_ms": (
-                        time.perf_counter() - started
-                    ) * 1000,
-                },
+                "context": context,
+
+                "sources": sources,
+
+                "documents": reranked,
+
+                "documents_found": bool(
+                    reranked
+                ),
+
+                "statistics": statistics,
             }
-        
-        
-            
 
         except Exception:
 
             logger.exception(
-                "Document retrieval failed."
+                "Knowledge search failed | query=%r",
+                query,
             )
 
             raise
 
-    # ---------------------------------------------------------
-    # Helpers
-    # ---------------------------------------------------------
+    # =========================================================
+    # Filters
+    # =========================================================
 
     @staticmethod
-    def _empty_result() -> dict[str, Any]:
+    def _build_filters(
+        *,
+        document_ids: list[int] | None,
+        repository_id: str | None,
+        knowledge_type: str | list[str] | None,
+        filename: str | None,
+    ) -> dict[str, Any] | None:
 
-        return {
-            "context": "",
-            "sources": [],
-            "documents": [],
-            "documents_found": False,
-            "statistics": {
-                "retrieved_count": 0,
-                "returned_count": 0,
-                "knowledge_types": {},
-                "file_types": {},
-                "extensions": {},
-                "repositories": {},
-                "image_results": 0,
-                "document_results": 0,
-                "drive_results": 0,
-            },
-        }
+        filters: dict[str, Any] = {}
+
+        # -----------------------------------------------------
+        # Document scope
+        # -----------------------------------------------------
+
+        if document_ids:
+
+            filters["document_id"] = [
+                int(document_id)
+                for document_id in document_ids
+            ]
+
+        # -----------------------------------------------------
+        # Repository scope
+        # -----------------------------------------------------
+
+        if repository_id:
+
+            repository_id = (
+                repository_id.strip()
+            )
+
+            if repository_id:
+
+                filters[
+                    "repository_id"
+                ] = repository_id
+
+        # -----------------------------------------------------
+        # Knowledge type
+        # -----------------------------------------------------
+
+        if knowledge_type:
+
+            if isinstance(
+                knowledge_type,
+                list,
+            ):
+
+                cleaned = [
+                    str(value).strip()
+                    for value in knowledge_type
+                    if str(value).strip()
+                ]
+
+                if cleaned:
+
+                    filters[
+                        "knowledge_type"
+                    ] = cleaned
+
+            else:
+
+                value = str(
+                    knowledge_type
+                ).strip()
+
+                if value:
+
+                    filters[
+                        "knowledge_type"
+                    ] = value
+
+        # -----------------------------------------------------
+        # Filename
+        # -----------------------------------------------------
+
+        if filename:
+
+            filename = filename.strip()
+
+            if filename:
+
+                filters[
+                    "filename"
+                ] = filename
+
+        return filters or None
+
+    # =========================================================
+    # Final Scoring
+    # =========================================================
+
+    def _apply_final_scores(
+        self,
+        *,
+        documents: list[
+            dict[str, Any]
+        ],
+        explicit_scope: bool,
+    ) -> list[
+        dict[str, Any]
+    ]:
+
+        results: list[
+            dict[str, Any]
+        ] = []
+
+        for document in documents:
+
+            score = self._score(
+                document
+            )
+
+            item = document.copy()
+
+            item[
+                "final_score"
+            ] = score
+
+            # -------------------------------------------------
+            # Explicit scope
+            # -------------------------------------------------
+            #
+            # If the user explicitly selected a document,
+            # repository, knowledge type or filename, don't
+            # aggressively remove the result using the global
+            # relevance threshold.
+            #
+            # Reranking already determines the ordering.
+            # -------------------------------------------------
+
+            if explicit_scope:
+
+                results.append(
+                    item
+                )
+
+                continue
+
+            # -------------------------------------------------
+            # Normal global search
+            # -------------------------------------------------
+
+            if score >= self.min_relevance:
+
+                results.append(
+                    item
+                )
+
+        return results
+
+    # =========================================================
+    # Score
+    # =========================================================
+
+    @staticmethod
+    def _score(
+        document: dict[str, Any],
+    ) -> float:
+
+        # Prefer reranker score.
+
+        for key in (
+            "reranker_score",
+            "hybrid_score",
+            "vector_score",
+            "bm25_normalized",
+        ):
+
+            value = document.get(
+                key
+            )
+
+            if value is None:
+                continue
+
+            try:
+
+                return float(
+                    value
+                )
+
+            except (
+                TypeError,
+                ValueError,
+            ):
+
+                continue
+
+        return 0.0
+
+    # =========================================================
+    # Deduplication
+    # =========================================================
 
     @staticmethod
     def _deduplicate(
-        chunks: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """
-        Remove duplicate chunks while preserving order.
-        """
+        documents: list[
+            dict[str, Any]
+        ],
+    ) -> list[
+        dict[str, Any]
+    ]:
 
-        seen = set()
-        results = []
+        seen: set[str] = set()
 
-        for chunk in chunks:
+        results: list[
+            dict[str, Any]
+        ] = []
+
+        for document in documents:
 
             key = (
-                chunk.get("knowledge_type"),
-                chunk.get("repository_id"),
-                chunk.get("document_id"),
-                chunk.get("drive_file_id"),
-                chunk.get("page_number"),
-                chunk.get("chunk_id"),
+                DocumentSearchTool
+                ._document_key(
+                    document
+                )
             )
 
             if key in seen:
                 continue
 
             seen.add(key)
-            results.append(chunk)
+
+            results.append(
+                document
+            )
 
         return results
-    
-    
+
+    @staticmethod
+    def _document_key(
+        document: dict[str, Any],
+    ) -> str:
+
+        # -----------------------------------------------------
+        # Best identity: database chunk ID
+        # -----------------------------------------------------
+
+        if document.get(
+            "chunk_id"
+        ) is not None:
+
+            return (
+                f"chunk:"
+                f"{document['chunk_id']}"
+            )
+
+        # -----------------------------------------------------
+        # Second identity: document + chunk
+        # -----------------------------------------------------
+
+        document_id = document.get(
+            "document_id"
+        )
+
+        chunk_index = document.get(
+            "chunk_index"
+        )
+
+        if (
+            document_id is not None
+            and chunk_index is not None
+        ):
+
+            return (
+                f"document:"
+                f"{document_id}:"
+                f"chunk:"
+                f"{chunk_index}"
+            )
+
+        # -----------------------------------------------------
+        # Generic fallback
+        # -----------------------------------------------------
+
+        return "|".join(
+            str(
+                document.get(
+                    field,
+                    "",
+                )
+            )
+            for field in (
+                "repository_id",
+                "filename",
+                "page_number",
+                "chunk_index",
+            )
+        )
+
+    # =========================================================
+    # Statistics
+    # =========================================================
+
+    @staticmethod
+    def _statistics(
+        *,
+        chunks: list[
+            dict[str, Any]
+        ],
+        retrieved_count: int,
+        elapsed_ms: float,
+    ) -> dict[str, Any]:
+
+        knowledge_types: dict[
+            str,
+            int,
+        ] = {}
+
+        file_types: dict[
+            str,
+            int,
+        ] = {}
+
+        extensions: dict[
+            str,
+            int,
+        ] = {}
+
+        repositories: set[str] = set()
+
+        image_results = 0
+
+        document_results = 0
+
+        drive_results = 0
+
+        for chunk in chunks:
+
+            # -------------------------------------------------
+            # Knowledge type
+            # -------------------------------------------------
+
+            knowledge_type = (
+                chunk.get(
+                    "knowledge_type"
+                )
+                or "document"
+            )
+
+            knowledge_types[
+                str(
+                    knowledge_type
+                )
+            ] = (
+                knowledge_types.get(
+                    str(
+                        knowledge_type
+                    ),
+                    0,
+                )
+                + 1
+            )
+
+            # -------------------------------------------------
+            # File type
+            # -------------------------------------------------
+
+            file_type = (
+                chunk.get(
+                    "file_type"
+                )
+                or "unknown"
+            )
+
+            file_types[
+                str(
+                    file_type
+                )
+            ] = (
+                file_types.get(
+                    str(
+                        file_type
+                    ),
+                    0,
+                )
+                + 1
+            )
+
+            # -------------------------------------------------
+            # Extension
+            # -------------------------------------------------
+
+            extension = (
+                chunk.get(
+                    "extension"
+                )
+                or "unknown"
+            )
+
+            extensions[
+                str(
+                    extension
+                )
+            ] = (
+                extensions.get(
+                    str(
+                        extension
+                    ),
+                    0,
+                )
+                + 1
+            )
+
+            # -------------------------------------------------
+            # Repository
+            # -------------------------------------------------
+
+            repository_id = chunk.get(
+                "repository_id"
+            )
+
+            if repository_id:
+
+                repositories.add(
+                    str(
+                        repository_id
+                    )
+                )
+
+            # -------------------------------------------------
+            # Drive
+            # -------------------------------------------------
+
+            if chunk.get(
+                "drive_file_id"
+            ):
+
+                drive_results += 1
+
+            # -------------------------------------------------
+            # Image / Document
+            # -------------------------------------------------
+
+            if (
+                knowledge_type
+                == "image"
+            ):
+
+                image_results += 1
+
+            else:
+
+                document_results += 1
+
+        return {
+            "retrieved_count": (
+                retrieved_count
+            ),
+
+            "returned_count": (
+                len(chunks)
+            ),
+
+            "knowledge_types": (
+                knowledge_types
+            ),
+
+            "file_types": (
+                file_types
+            ),
+
+            "extensions": (
+                extensions
+            ),
+
+            "repositories": list(
+                repositories
+            ),
+
+            "image_results": (
+                image_results
+            ),
+
+            "document_results": (
+                document_results
+            ),
+
+            "drive_results": (
+                drive_results
+            ),
+
+            "elapsed_ms": round(
+                elapsed_ms,
+                2,
+            ),
+        }
+
+    # =========================================================
+    # Utilities
+    # =========================================================
+
+    @staticmethod
+    def _float(
+        value: Any,
+    ) -> float:
+
+        try:
+
+            return float(
+                value or 0.0
+            )
+
+        except (
+            TypeError,
+            ValueError,
+        ):
+
+            return 0.0
+
+    @staticmethod
+    def _elapsed(
+        started: float,
+    ) -> float:
+
+        return (
+            time.perf_counter()
+            - started
+        ) * 1000
+
+    # =========================================================
+    # Empty Result
+    # =========================================================
+
+    @staticmethod
+    def _empty_result(
+        *,
+        elapsed_ms: float = 0.0,
+    ) -> dict[str, Any]:
+
+        return {
+            "context": "",
+
+            "sources": [],
+
+            "documents": [],
+
+            "documents_found": False,
+
+            "statistics": {
+                "retrieved_count": 0,
+                "returned_count": 0,
+                "knowledge_types": {},
+                "file_types": {},
+                "extensions": {},
+                "repositories": [],
+                "image_results": 0,
+                "document_results": 0,
+                "drive_results": 0,
+                "elapsed_ms": round(
+                    elapsed_ms,
+                    2,
+                ),
+            },
+        }

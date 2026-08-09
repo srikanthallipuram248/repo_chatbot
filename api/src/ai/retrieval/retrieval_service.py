@@ -1,32 +1,51 @@
+"""
+Enterprise Retrieval Service.
+
+This service is the central knowledge-retrieval coordinator.
+
+Supported knowledge:
+    - Uploaded documents
+    - Repositories
+    - Databases
+    - Google Drive
+    - Conversation memory
+    - Web providers
+
+Design goals:
+    - Generic question handling
+    - No question-specific hardcoding
+    - No GTUBE-specific logic
+    - No file-name-specific logic
+    - Respect explicit document/repository scopes
+    - Automatically search uploaded documents
+    - Preserve source metadata
+    - Support future retrieval providers
+    - Never generate the final AI answer
+"""
+
 from __future__ import annotations
 
+import inspect
 import json
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
+from src.ai.memory.memory_service import MemoryService
+from src.ai.tools.document_search_tool import DocumentSearchTool
+from src.core.logging import get_logger
 from src.modules.chat.constants.knowledge_sources import KnowledgeSource
 from src.modules.chat.schemas.intent_result import IntentResult
-
-from src.ai.tools.document_search_tool import DocumentSearchTool
-
 from src.modules.databases.services.database_service import (
     database_service,
 )
 from src.modules.integrations.google_drive.services.google_drive_auth_service import (
     GoogleDriveAuthService,
 )
-
 from src.modules.integrations.google_drive.services.google_drive_service import (
     GoogleDriveService,
 )
-
-from src.ai.memory.memory_service import (
-    MemoryService,
-)
-
-from src.core.logging import get_logger
 
 logger = get_logger(__name__)
 
@@ -35,21 +54,35 @@ logger = get_logger(__name__)
 # Retrieved Context
 # ==========================================================
 
+
 @dataclass(slots=True)
 class RetrievedContext:
     """
-    Unified context returned to AIEngine.
+    Unified retrieval result.
 
-    AIEngine never knows whether the context came from
-    repository, documents, database, drive, etc.
+    Every provider contributes to the same structure.
+
+    Context:
+        Actual text/data sent to the AI generation layer.
+
+    Sources:
+        Metadata used by the frontend to display citations.
+
+    Metadata:
+        Retrieval diagnostics and provider information.
     """
 
-    context: list[str] = field(default_factory=list)
+    context: list[str] = field(
+        default_factory=list,
+    )
 
-    sources: list[dict[str, Any]] = field(default_factory=list)
+    sources: list[dict[str, Any]] = field(
+        default_factory=list,
+    )
 
-    metadata: dict[str, Any] = field(default_factory=dict)
-    
+    metadata: dict[str, Any] = field(
+        default_factory=dict,
+    )
 
     def add(
         self,
@@ -57,22 +90,34 @@ class RetrievedContext:
         content: str,
         source: dict[str, Any] | None = None,
     ) -> None:
+        """
+        Add unique context while preserving source metadata.
+        """
 
-        if content and content not in self.context:
+        if not isinstance(content, str):
+            content = str(content)
+
+        content = content.strip()
+
+        if not content:
+            return
+
+        if content not in self.context:
             self.context.append(content)
 
-        if source:
-            self.sources.append(source)
+            if source:
+                self.sources.append(source)
 
+        elif source:
+            # Preserve additional source metadata even when
+            # the same content came from another provider.
+            if source not in self.sources:
+                self.sources.append(source)
 
     def update_metadata(
         self,
         **kwargs: Any,
     ) -> None:
-        """
-        Merge metadata from retrieval handlers.
-        """
-
         self.metadata.update(kwargs)
 
 
@@ -80,75 +125,107 @@ class RetrievedContext:
 # Retrieval Service
 # ==========================================================
 
+
 class RetrievalService:
     """
-    Enterprise Retrieval Service.
+    Enterprise retrieval coordinator.
 
     Responsibilities
     ----------------
+    1. Resolve knowledge sources.
+    2. Respect explicit document scopes.
+    3. Respect explicit repository scopes.
+    4. Search uploaded documents.
+    5. Search repositories.
+    6. Search databases.
+    7. Search Google Drive.
+    8. Search web when a provider is available.
+    9. Load conversation memory.
+    10. Normalize all provider results.
+    11. Preserve source metadata.
+    12. Never generate the final AI answer.
 
-    • Route requests
-
-    • Call existing services
-
-    • Merge results
-
-    • Return unified context
-
-    NOTE
-
-    No LLM logic.
-
-    No prompt building.
-
-    No response generation.
+    Important:
+        Retrieval and answer generation are separate concerns.
     """
 
     def __init__(
         self,
         db: Session,
+        *,
+        web_provider: Any | None = None,
     ) -> None:
 
         self.db = db
 
-        self.document_search = DocumentSearchTool()
+        # --------------------------------------------------
+        # Document search
+        # --------------------------------------------------
+
+        self.document_search = DocumentSearchTool(db)
+
+        # --------------------------------------------------
+        # Conversation memory
+        # --------------------------------------------------
 
         self.memory_service = MemoryService(db)
 
+        # --------------------------------------------------
+        # Google Drive
+        # --------------------------------------------------
+
         self.google_drive = GoogleDriveService(
-            GoogleDriveAuthService(db)
+            GoogleDriveAuthService(db),
         )
 
-        self._handlers = {
-            KnowledgeSource.REPOSITORY: self._retrieve_repository,
-            KnowledgeSource.FILE: self._retrieve_files,
-            KnowledgeSource.DATABASE: self._retrieve_database,
-            KnowledgeSource.STORAGE: self._retrieve_storage,
-            KnowledgeSource.WEB: self._retrieve_web,
-            KnowledgeSource.MEMORY: self._retrieve_memory,
+        # --------------------------------------------------
+        # Optional web provider
+        #
+        # Keep this dependency optional so the application
+        # continues working when web search is disabled.
+        # --------------------------------------------------
+
+        self.web_provider = web_provider
+
+        # --------------------------------------------------
+        # Source Handler Registry
+        # --------------------------------------------------
+
+        self._handlers: dict[
+            KnowledgeSource,
+            Callable[..., Any],
+        ] = {
+            KnowledgeSource.REPOSITORY:
+                self._retrieve_repository,
+
+            KnowledgeSource.FILE:
+                self._retrieve_files,
+
+            KnowledgeSource.DATABASE:
+                self._retrieve_database,
+
+            KnowledgeSource.STORAGE:
+                self._retrieve_storage,
+
+            KnowledgeSource.WEB:
+                self._retrieve_web,
+
+            KnowledgeSource.MEMORY:
+                self._retrieve_memory,
         }
 
-
-    def _add_context(
-        self,
-        result: RetrievedContext,
-        *,
-        content: str,
-        source: dict[str, Any],
-    ) -> None:
-        """
-        Add retrieved content and its source
-        to the unified retrieval context.
-        """
-
-        result.add(
-            content=content,
-            source=source,
+        logger.info(
+            "RetrievalService initialized | handlers=%s | web=%s",
+            [
+                source.value
+                for source in self._handlers
+            ],
+            self.web_provider is not None,
         )
 
-    # ======================================================
-    # Public
-    # ======================================================
+    # ==========================================================
+    # Public API
+    # ==========================================================
 
     async def retrieve(
         self,
@@ -157,37 +234,124 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
+        auto_file_search: bool = True,
     ) -> RetrievedContext:
+        """
+        Retrieve enterprise knowledge for any user question.
 
-        logger.info(
-            "Retrieval started | sources=%s",
-            [source.value for source in intent.sources],
-        )
+        Explicit document selection always enables document retrieval.
 
-        if not intent.sources:
+        Explicit repository selection always enables repository retrieval.
 
-            logger.info(
-                "No retrieval sources requested.",
-            )
+        Uploaded documents are automatically searched when
+        auto_file_search=True.
 
-            return RetrievedContext()
+        No question-specific rules exist here.
+        """
+
+        question = (
+            question or ""
+        ).strip()
 
         result = RetrievedContext()
 
-        for source in intent.sources:
+        if not question:
+            result.update_metadata(
+                retrieval_attempted=False,
+                retrieval_skipped=True,
+                reason="empty_question",
+            )
 
-            handler = self._handlers.get(source)
+            return result
+
+        # --------------------------------------------------
+        # Resolve sources
+        # --------------------------------------------------
+
+        sources = self._resolve_sources(
+            intent=intent,
+            document_ids=document_ids,
+            repository_id=repository_id,
+            auto_file_search=auto_file_search,
+        )
+
+        logger.info(
+            "==================================================",
+        )
+        logger.info(
+            "RETRIEVAL START",
+        )
+        logger.info(
+            "Question: %s",
+            question,
+        )
+        logger.info(
+            "Intent sources: %s",
+            [
+                source.value
+                for source in (
+                    intent.sources or []
+                )
+            ],
+        )
+        logger.info(
+            "Resolved sources: %s",
+            [
+                source.value
+                for source in sources
+            ],
+        )
+        logger.info(
+            "Document IDs: %s",
+            document_ids,
+        )
+        logger.info(
+            "Repository ID: %s",
+            repository_id,
+        )
+        logger.info(
+            "Auto file search: %s",
+            auto_file_search,
+        )
+        logger.info(
+            "==================================================",
+        )
+
+        if not sources:
+            result.update_metadata(
+                sources_requested=[],
+                contexts_retrieved=0,
+                sources_retrieved=0,
+                retrieval_attempted=False,
+                retrieval_skipped=True,
+            )
+
+            return result
+
+        # --------------------------------------------------
+        # Execute each provider independently
+        # --------------------------------------------------
+
+        for source in sources:
+
+            handler = self._handlers.get(
+                source,
+            )
 
             if handler is None:
-
                 logger.warning(
-                    "No retrieval handler registered for %s",
+                    "No retrieval handler registered | source=%s",
                     source.value,
                 )
-
                 continue
 
             try:
+                logger.info(
+                    "Executing retrieval handler | source=%s",
+                    source.value,
+                )
 
                 await handler(
                     result=result,
@@ -195,27 +359,396 @@ class RetrievalService:
                     intent=intent,
                     user_id=user_id,
                     conversation_id=conversation_id,
+                    document_ids=document_ids,
+                    repository_id=repository_id,
                 )
 
-            except Exception:
+                logger.info(
+                    "Retrieval handler completed | "
+                    "source=%s | contexts=%d | sources=%d",
+                    source.value,
+                    len(result.context),
+                    len(result.sources),
+                )
 
+            except Exception as exc:
                 logger.exception(
-                    "Retrieval failed | source=%s user_id=%s conversation_id=%s",
+                    "Retrieval failed | "
+                    "source=%s | user_id=%s | conversation_id=%s",
                     source.value,
                     user_id,
                     conversation_id,
                 )
 
+                result.metadata.setdefault(
+                    "errors",
+                    [],
+                ).append(
+                    {
+                        "source": source.value,
+                        "message": str(exc),
+                    },
+                )
+
+        # --------------------------------------------------
+        # Final metadata
+        # --------------------------------------------------
+
+        result.metadata[
+            "sources_requested"
+        ] = [
+            source.value
+            for source in sources
+        ]
+
+        result.metadata[
+            "contexts_retrieved"
+        ] = len(result.context)
+
+        result.metadata[
+            "sources_retrieved"
+        ] = len(result.sources)
+
+        result.metadata[
+            "retrieval_attempted"
+        ] = True
+
+        result.metadata[
+            "documents_found"
+        ] = any(
+            self._is_document_source(source)
+            for source in result.sources
+        )
+
+        result.metadata[
+            "repository_found"
+        ] = any(
+            source.get("type") == "repository"
+            for source in result.sources
+        )
+
+        result.metadata[
+            "drive_found"
+        ] = any(
+            source.get("type") == "drive"
+            for source in result.sources
+        )
+
+        result.metadata[
+            "web_found"
+        ] = any(
+            source.get("type") == "web"
+            for source in result.sources
+        )
+
+        result.metadata[
+            "memory_found"
+        ] = any(
+            source.get("type") == "memory"
+            for source in result.sources
+        )
+
         logger.info(
-            "Retrieval completed | contexts=%d",
+            "==================================================",
+        )
+        logger.info(
+            "RETRIEVAL COMPLETED",
+        )
+        logger.info(
+            "Contexts: %d",
             len(result.context),
+        )
+        logger.info(
+            "Sources: %d",
+            len(result.sources),
+        )
+        logger.info(
+            "Documents found: %s",
+            result.metadata.get(
+                "documents_found",
+                False,
+            ),
+        )
+        logger.info(
+            "==================================================",
         )
 
         return result
 
-    # ======================================================
+    # ==========================================================
+    # Source Resolution
+    # ==========================================================
+
+    @staticmethod
+    def _resolve_sources(
+        *,
+        intent: IntentResult,
+        document_ids: list[int] | None,
+        repository_id: str | None,
+        auto_file_search: bool,
+    ) -> list[KnowledgeSource]:
+        """
+        Resolve knowledge sources safely.
+
+        Rules
+        -----
+        1. Explicit document IDs enable document retrieval.
+        2. Explicit repository ID enables repository retrieval.
+        3. Intent sources are respected only when the required
+        scope exists.
+        4. Repository retrieval is NEVER enabled without a
+        repository_id.
+        5. Uploaded documents can be searched automatically.
+        6. UNKNOWN sources are removed.
+        7. Duplicate sources are removed.
+
+        Important
+        ---------
+        A generic question must not accidentally trigger repository
+        retrieval merely because the intent classifier returned
+        KnowledgeSource.REPOSITORY.
+        """
+
+        # ----------------------------------------------------------
+        # Start with structured intent sources
+        # ----------------------------------------------------------
+
+        intent_sources = list(
+            intent.sources or []
+        )
+
+        sources: list[KnowledgeSource] = []
+
+        # ----------------------------------------------------------
+        # Process intent sources safely
+        # ----------------------------------------------------------
+
+        for source in intent_sources:
+
+            # Ignore unknown capability
+            if source == KnowledgeSource.UNKNOWN:
+                continue
+
+            # ------------------------------------------------------
+            # Repository requires repository_id
+            # ------------------------------------------------------
+
+            if source == KnowledgeSource.REPOSITORY:
+
+                if not repository_id:
+                    logger.debug(
+                        "Ignoring repository source because "
+                        "repository_id is missing."
+                    )
+
+                    continue
+
+            sources.append(source)
+
+        # ----------------------------------------------------------
+        # Explicit document selection
+        # ----------------------------------------------------------
+
+        if document_ids:
+
+            if KnowledgeSource.FILE not in sources:
+
+                sources.append(
+                    KnowledgeSource.FILE
+                )
+
+        # ----------------------------------------------------------
+        # Explicit repository selection
+        # ----------------------------------------------------------
+
+        if repository_id:
+
+            if KnowledgeSource.REPOSITORY not in sources:
+
+                sources.append(
+                    KnowledgeSource.REPOSITORY
+                )
+
+        # ----------------------------------------------------------
+        # Automatic uploaded-document search
+        # ----------------------------------------------------------
+
+        if auto_file_search:
+
+            if KnowledgeSource.FILE not in sources:
+
+                sources.append(
+                    KnowledgeSource.FILE
+                )
+
+        # ----------------------------------------------------------
+        # Final safety filter
+        #
+        # This is intentionally repeated here so that no future
+        # change accidentally allows repository retrieval without
+        # an actual repository scope.
+        # ----------------------------------------------------------
+
+        if not repository_id:
+
+            sources = [
+                source
+                for source in sources
+                if source != KnowledgeSource.REPOSITORY
+            ]
+
+        # ----------------------------------------------------------
+        # Remove duplicates while preserving order
+        # ----------------------------------------------------------
+
+        return list(
+            dict.fromkeys(
+                source
+                for source in sources
+                if source != KnowledgeSource.UNKNOWN
+            )
+        )
+
+    # ==========================================================
+    # Document Search Adapter
+    # ==========================================================
+
+    async def _execute_document_search(
+        self,
+        *,
+        question: str,
+        knowledge_type: str | None = None,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
+        user_id: int | None = None,
+    ) -> dict[str, Any]:
+        """
+        Execute DocumentSearchTool using only the arguments
+        supported by its current implementation.
+
+        This allows the retrieval layer to remain compatible
+        with evolving DocumentSearchTool signatures.
+        """
+
+        payload: dict[str, Any] = {
+            "query": question,
+            "question": question,
+            "knowledge_type": knowledge_type,
+            "document_ids": document_ids,
+            "repository_id": repository_id,
+            "user_id": user_id,
+        }
+
+        method = getattr(
+            self.document_search,
+            "execute",
+            None,
+        )
+
+        if not callable(method):
+            raise RuntimeError(
+                "DocumentSearchTool.execute() "
+                "is not available."
+            )
+
+        arguments = self._supported_kwargs(
+            method=method,
+            values=payload,
+        )
+
+        logger.info(
+            "DocumentSearchTool.execute | "
+            "knowledge_type=%s | document_ids=%s | "
+            "repository_id=%s | arguments=%s",
+            knowledge_type,
+            document_ids,
+            repository_id,
+            list(arguments.keys()),
+        )
+
+        response = method(
+            **arguments,
+        )
+
+        if inspect.isawaitable(response):
+            response = await response
+
+        if not isinstance(
+            response,
+            dict,
+        ):
+            logger.warning(
+                "DocumentSearchTool returned unsupported response type=%s",
+                type(response).__name__,
+            )
+
+            return {
+                "context": "",
+                "sources": [],
+                "documents": [],
+                "documents_found": False,
+                "statistics": {},
+            }
+
+        documents = response.get(
+            "documents",
+            [],
+        )
+
+        if not isinstance(
+            documents,
+            list,
+        ):
+            documents = []
+
+        logger.info(
+            "DocumentSearchTool result | "
+            "knowledge_type=%s | documents=%d | documents_found=%s",
+            knowledge_type,
+            len(documents),
+            response.get(
+                "documents_found",
+                False,
+            ),
+        )
+
+        # --------------------------------------------------
+        # Retrieval diagnostics
+        # --------------------------------------------------
+
+        for index, document in enumerate(
+            documents[:10],
+            start=1,
+        ):
+
+            if not isinstance(
+                document,
+                dict,
+            ):
+                continue
+
+            logger.info(
+                "Candidate #%d | "
+                "document_id=%s | chunk_id=%s | "
+                "filename=%s | hybrid=%s | "
+                "vector=%s | bm25=%s | "
+                "reranker=%s | final=%s",
+                index,
+                document.get("document_id"),
+                document.get("chunk_id"),
+                document.get("filename"),
+                document.get("hybrid_score"),
+                document.get("vector_score"),
+                document.get("bm25_score"),
+                document.get("reranker_score"),
+                document.get("final_score"),
+            )
+
+        return response
+
+    # ==========================================================
     # Repository
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_repository(
         self,
@@ -225,30 +758,52 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
 
-        logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.REPOSITORY.value,
-        )
-
-        search_result = await self.document_search.execute(
-            query=question,
-            repository_id=intent.filters.get("repository_id"),
-            knowledge_type="repository",
-        )
-
-        for source in search_result.get("sources", []):
-
-            self._add_context(
-                result,
-                content=source.get("content", ""),
-                source=source,
+        repository_scope = (
+            repository_id
+            or intent.filters.get(
+                "repository_id",
             )
+        )
+
+        if not repository_scope:
+            logger.warning(
+                "Repository retrieval requested "
+                "but repository_id is missing.",
+            )
+
+            result.update_metadata(
+                repository={
+                    "used": False,
+                    "available": False,
+                    "reason": "repository_id_missing",
+                },
+            )
+
+            return
+
+        search_result = (
+            await self._execute_document_search(
+                question=question,
+                repository_id=repository_scope,
+                knowledge_type="repository",
+                user_id=user_id,
+            )
+        )
+
+        self._append_search_results(
+            result=result,
+            search_result=search_result,
+        )
 
         result.update_metadata(
             repository={
                 "used": True,
+                "available": True,
+                "repository_id": repository_scope,
                 "found": search_result.get(
                     "documents_found",
                     False,
@@ -260,9 +815,9 @@ class RetrievalService:
             },
         )
 
-    # ======================================================
+    # ==========================================================
     # Documents
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_files(
         self,
@@ -272,45 +827,350 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
 
         logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.FILE.value,
+            "DOCUMENT RETRIEVAL START | "
+            "question=%s | document_ids=%s | user_id=%s",
+            question,
+            document_ids,
+            user_id,
         )
 
-        search_result = await self.document_search.execute(
-            query=question,
-            knowledge_type="document",
-        )
-
-        for source in search_result.get(
-            "sources",
-            [],
-        ):
-
-            self._add_context(
-                result,
-                content=source.get("content", ""),
-                source=source,
+        search_result = (
+            await self._execute_document_search(
+                question=question,
+                knowledge_type="document",
+                document_ids=document_ids,
+                user_id=user_id,
             )
+        )
+
+        self._append_search_results(
+            result=result,
+            search_result=search_result,
+        )
+
+        documents = search_result.get(
+            "documents",
+            [],
+        )
+
+        if not isinstance(
+            documents,
+            list,
+        ):
+            documents = []
 
         result.update_metadata(
             document={
+                "used": True,
+                "requested_ids": (
+                    document_ids or []
+                ),
                 "found": search_result.get(
                     "documents_found",
                     False,
                 ),
+                "count": len(documents),
                 "statistics": search_result.get(
                     "statistics",
                     {},
                 ),
-            }
+            },
         )
 
-    # ======================================================
+        if not documents:
+            logger.warning(
+                "DOCUMENT RETRIEVAL RETURNED ZERO DOCUMENTS | "
+                "question=%s | document_ids=%s",
+                question,
+                document_ids,
+            )
+
+        else:
+            logger.info(
+                "DOCUMENT RETRIEVAL SUCCESS | "
+                "documents=%d | contexts=%d",
+                len(documents),
+                len(result.context),
+            )
+
+    # ==========================================================
+    # Search Result Normalization
+    # ==========================================================
+
+    def _append_search_results(
+        self,
+        *,
+        result: RetrievedContext,
+        search_result: dict[str, Any],
+    ) -> None:
+        """
+        Normalize DocumentSearchTool results.
+
+        The ranked document/chunk results are treated as
+        authoritative retrieval evidence.
+        """
+
+        documents = search_result.get(
+            "documents",
+            [],
+        )
+
+        if not isinstance(
+            documents,
+            list,
+        ):
+            logger.warning(
+                "Search result documents are not a list.",
+            )
+            return
+
+        added = 0
+
+        for document in documents:
+
+            if not isinstance(
+                document,
+                dict,
+            ):
+                continue
+
+            content = (
+                document.get("text")
+                or document.get("content")
+                or document.get("chunk_text")
+                or ""
+            )
+
+            if not isinstance(
+                content,
+                str,
+            ):
+                content = str(content)
+
+            content = content.strip()
+
+            if not content:
+                continue
+
+            source = self._normalize_source(
+                document,
+            )
+
+            self._add_context(
+                result=result,
+                content=content,
+                source=source,
+            )
+
+            added += 1
+
+        result.update_metadata(
+            retrieval={
+                "documents_added": added,
+                "retrieved_documents": len(
+                    documents,
+                ),
+                "search_statistics": (
+                    search_result.get(
+                        "statistics",
+                        {},
+                    )
+                ),
+            },
+        )
+
+        logger.info(
+            "Search results appended | "
+            "retrieved=%d | added=%d",
+            len(documents),
+            added,
+        )
+
+    # ==========================================================
+    # Source Normalization
+    # ==========================================================
+
+    @staticmethod
+    def _normalize_source(
+        document: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Convert provider metadata into the frontend's
+        stable ChatSource-compatible representation.
+        """
+
+        knowledge_type = (
+            document.get(
+                "knowledge_type",
+            )
+            or document.get(
+                "source_type",
+            )
+            or "document"
+        )
+
+        # Normalize backend names to frontend source names.
+        if knowledge_type in {
+            "google_drive",
+            "google-drive",
+            "storage",
+        }:
+            source_type = "drive"
+
+        elif knowledge_type in {
+            "repo",
+            "code",
+        }:
+            source_type = "repository"
+
+        else:
+            source_type = knowledge_type
+
+        return {
+            "type": source_type,
+
+            "document_id": document.get(
+                "document_id",
+            ),
+
+            "chunk_id": document.get(
+                "chunk_id",
+            ),
+
+            "chunk_index": document.get(
+                "chunk_index",
+            ),
+
+            "filename": (
+                document.get("filename")
+                or document.get("original_file_name")
+                or document.get("file_name")
+                or document.get("title")
+            ),
+
+            "title": document.get(
+                "title",
+            ),
+
+            "file_type": document.get(
+                "file_type",
+            ),
+
+            "extension": document.get(
+                "extension",
+            ),
+
+            "mime_type": document.get(
+                "mime_type",
+            )
+            or document.get(
+                "mimeType",
+            ),
+
+            "page": document.get(
+                "page",
+            ),
+
+            "page_number": (
+                document.get("page_number")
+                or document.get("page")
+            ),
+
+            "repository_id": document.get(
+                "repository_id",
+            ),
+
+            "drive_file_id": (
+                document.get("drive_file_id")
+                or document.get("file_id")
+            ),
+
+            "url": (
+                document.get("url")
+                or document.get("webViewLink")
+            ),
+
+            "preview_url": document.get(
+                "preview_url",
+            ),
+
+            "thumbnail": (
+                document.get("thumbnail")
+                or document.get("thumbnailLink")
+            ),
+
+            "score": RetrievalService._first_score(
+                document,
+            ),
+
+            "final_score": document.get(
+                "final_score",
+            ),
+
+            "reranker_score": document.get(
+                "reranker_score",
+            ),
+
+            "hybrid_score": document.get(
+                "hybrid_score",
+            ),
+
+            "vector_score": document.get(
+                "vector_score",
+            ),
+
+            "bm25_score": document.get(
+                "bm25_score",
+            ),
+
+            "rrf_score": document.get(
+                "rrf_score",
+            ),
+        }
+
+    @staticmethod
+    def _first_score(
+        document: dict[str, Any],
+    ) -> float:
+
+        score_fields = (
+            "final_score",
+            "reranker_score",
+            "hybrid_score",
+            "vector_score",
+            "bm25_normalized",
+            "rrf_score",
+            "score",
+        )
+
+        for field in score_fields:
+
+            value = document.get(
+                field,
+            )
+
+            if value is None:
+                continue
+
+            try:
+                return float(value)
+
+            except (
+                TypeError,
+                ValueError,
+            ):
+                continue
+
+        return 0.0
+
+    # ==========================================================
     # Database
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_database(
         self,
@@ -320,19 +1180,26 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
 
-        logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.DATABASE.value,
+        connection_id = intent.filters.get(
+            "connection_id",
         )
 
-        connection_id = intent.filters.get("connection_id")
-
         if not connection_id:
-
             logger.warning(
-                "No database connection selected.",
+                "Database retrieval requested "
+                "but connection_id is missing.",
+            )
+
+            result.update_metadata(
+                database={
+                    "used": False,
+                    "available": False,
+                    "reason": "connection_id_missing",
+                },
             )
 
             return
@@ -353,7 +1220,7 @@ class RetrievalService:
         )
 
         self._add_context(
-            result,
+            result=result,
             content=context,
             source={
                 "type": "database",
@@ -364,18 +1231,25 @@ class RetrievalService:
         result.update_metadata(
             database={
                 "used": True,
+                "available": True,
                 "rows": response.total_rows,
-                "execution_time": response.execution_time,
-                "visualization": response.visualization,
+                "execution_time": (
+                    response.execution_time
+                ),
+                "visualization": (
+                    response.visualization
+                ),
                 "metrics": response.metrics,
                 "insights": response.insights,
-                "suggested_questions": response.suggested_questions,
+                "suggested_questions": (
+                    response.suggested_questions
+                ),
             },
         )
 
-    # ======================================================
+    # ==========================================================
     # Google Drive / Storage
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_storage(
         self,
@@ -385,28 +1259,44 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
+        """
+        Search Google Drive metadata.
 
-        logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.STORAGE.value,
+        Important:
+            Imported Google Drive documents should normally flow
+            through DocumentProcessor and therefore become searchable
+            through the document retrieval pipeline.
+
+        Direct Drive search is retained for files that have not yet
+        been imported/indexed.
+        """
+
+        account_id = intent.filters.get(
+            "account_id",
         )
 
-        account_id = intent.filters.get("account_id")
-
         if not account_id:
-
             logger.warning(
-                "No Google Drive account selected.",
+                "Google Drive retrieval requested "
+                "but account_id is missing.",
+            )
+
+            result.update_metadata(
+                storage={
+                    "used": False,
+                    "available": False,
+                    "reason": "account_id_missing",
+                },
             )
 
             return
 
-        keyword = question.strip()
-
         response = self.google_drive.search_files(
-            account_id=account_id,
-            keyword=keyword,
+            account_id=int(account_id),
+            keyword=question,
         )
 
         files = response.get(
@@ -414,33 +1304,76 @@ class RetrievalService:
             [],
         )
 
+        if not isinstance(
+            files,
+            list,
+        ):
+            files = []
+
         for file in files:
 
+            if not isinstance(
+                file,
+                dict,
+            ):
+                continue
+
+            mime_type = file.get(
+                "mimeType",
+            )
+
+            # Do not expose folders as knowledge sources.
+            if self.google_drive.is_folder(
+                mime_type or "",
+            ):
+                continue
+
+            name = file.get(
+                "name",
+                "",
+            )
+
+            if not name:
+                continue
+
             self._add_context(
-                result,
-                content=file.get(
-                    "name",
-                    "",
+                result=result,
+                content=(
+                    f"Google Drive file: {name}"
                 ),
                 source={
-                    "type": "google_drive",
-                    "file_id": file.get("id"),
-                    "name": file.get("name"),
-                    "mime_type": file.get("mimeType"),
-                    "web_view_link": file.get("webViewLink"),
+                    "type": "drive",
+                    "drive_file_id": file.get(
+                        "id",
+                    ),
+                    "filename": name,
+                    "title": name,
+                    "mime_type": mime_type,
+                    "url": file.get(
+                        "webViewLink",
+                    ),
+                    "thumbnail": file.get(
+                        "thumbnailLink",
+                    ),
                 },
             )
 
         result.update_metadata(
             storage={
                 "used": True,
+                "available": True,
                 "count": len(files),
-            }
+            },
         )
 
-    # ======================================================
+        logger.info(
+            "Google Drive metadata retrieval completed | files=%d",
+            len(files),
+        )
+
+    # ==========================================================
     # Web
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_web(
         self,
@@ -450,22 +1383,77 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
+        """
+        Execute the configured web provider.
 
-        logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.WEB.value,
-        )
+        The provider is intentionally injected into RetrievalService.
 
-        #
-        # TODO
-        #
-        # Existing Web Search
-        #
+        This prevents the retrieval layer from being coupled to
+        a specific search vendor.
+        """
 
-    # ======================================================
+        if self.web_provider is None:
+            logger.warning(
+                "WEB RETRIEVAL REQUESTED "
+                "but no web provider is configured.",
+            )
+
+            result.update_metadata(
+                web={
+                    "used": False,
+                    "available": False,
+                    "reason": "web_provider_not_configured",
+                },
+            )
+
+            return
+
+        try:
+            response = await self._call_provider(
+                self.web_provider,
+                question=question,
+                user_id=user_id,
+                conversation_id=conversation_id,
+                intent=intent,
+            )
+
+            self._append_generic_provider_results(
+                result=result,
+                response=response,
+                default_type="web",
+            )
+
+            result.update_metadata(
+                web={
+                    "used": True,
+                    "available": True,
+                    "results": len(
+                        result.sources,
+                    ),
+                },
+            )
+
+        except Exception as exc:
+            logger.exception(
+                "Web retrieval failed.",
+            )
+
+            result.update_metadata(
+                web={
+                    "used": False,
+                    "available": True,
+                    "error": str(exc),
+                },
+            )
+
+            raise
+
+    # ==========================================================
     # Memory
-    # ======================================================
+    # ==========================================================
 
     async def _retrieve_memory(
         self,
@@ -475,28 +1463,59 @@ class RetrievalService:
         intent: IntentResult,
         user_id: int,
         conversation_id: str,
+        document_ids: list[int] | None = None,
+        repository_id: str | None = None,
     ) -> None:
 
-        logger.info(
-            "Retrieving source: %s",
-            KnowledgeSource.MEMORY.value,
-        )
-
-        history = await self.memory_service.get_history(
-            conversation_id,
+        history = (
+            await self.memory_service.get_history(
+                conversation_id,
+            )
         )
 
         if not history:
+            result.update_metadata(
+                memory={
+                    "used": False,
+                    "messages": 0,
+                },
+            )
+
             return
 
+        history_parts: list[str] = []
+
+        for message in history:
+
+            if not isinstance(
+                message,
+                dict,
+            ):
+                continue
+
+            content = message.get(
+                "content",
+                "",
+            )
+
+            if not content:
+                continue
+
+            history_parts.append(
+                str(content).strip()
+            )
+
         history_text = "\n".join(
-            message.get("content", "")
-            for message in history
-            if message.get("content")
+            part
+            for part in history_parts
+            if part
         )
 
+        if not history_text:
+            return
+
         self._add_context(
-            result,
+            result=result,
             content=history_text,
             source={
                 "type": "memory",
@@ -510,3 +1529,308 @@ class RetrievalService:
                 "messages": len(history),
             },
         )
+
+    # ==========================================================
+    # Generic Provider Helpers
+    # ==========================================================
+
+    async def _call_provider(
+        self,
+        provider: Any,
+        *,
+        question: str,
+        user_id: int,
+        conversation_id: str,
+        intent: IntentResult,
+    ) -> Any:
+        """
+        Call a provider without forcing one specific provider API.
+
+        Supported conventional method names:
+
+            search()
+            execute()
+            retrieve()
+            query()
+        """
+
+        method = None
+
+        for method_name in (
+            "search",
+            "execute",
+            "retrieve",
+            "query",
+        ):
+            candidate = getattr(
+                provider,
+                method_name,
+                None,
+            )
+
+            if callable(candidate):
+                method = candidate
+                break
+
+        if method is None:
+            raise RuntimeError(
+                "Configured retrieval provider does not expose "
+                "search(), execute(), retrieve(), or query()."
+            )
+
+        values = {
+            "query": question,
+            "question": question,
+            "user_id": user_id,
+            "conversation_id": conversation_id,
+            "intent": intent,
+        }
+
+        arguments = self._supported_kwargs(
+            method=method,
+            values=values,
+        )
+
+        response = method(
+            **arguments,
+        )
+
+        if inspect.isawaitable(
+            response,
+        ):
+            response = await response
+
+        return response
+
+    def _append_generic_provider_results(
+        self,
+        *,
+        result: RetrievedContext,
+        response: Any,
+        default_type: str,
+    ) -> None:
+        """
+        Normalize common web/provider response formats.
+
+        Supported result containers:
+
+            list
+            {"results": [...]}
+            {"sources": [...]}
+            {"documents": [...]}
+            {"items": [...]}
+            {"context": [...]}
+        """
+
+        if response is None:
+            return
+
+        items: list[Any] = []
+
+        if isinstance(
+            response,
+            list,
+        ):
+            items = response
+
+        elif isinstance(
+            response,
+            dict,
+        ):
+            for key in (
+                "results",
+                "sources",
+                "documents",
+                "items",
+                "context",
+            ):
+                value = response.get(
+                    key,
+                )
+
+                if isinstance(
+                    value,
+                    list,
+                ):
+                    items = value
+                    break
+
+            if not items and isinstance(
+                response.get("answer"),
+                str,
+            ):
+                items = [
+                    response,
+                ]
+
+        else:
+            items = [
+                response,
+            ]
+
+        for item in items:
+
+            if isinstance(
+                item,
+                str,
+            ):
+                content = item
+                source = {
+                    "type": default_type,
+                }
+
+            elif isinstance(
+                item,
+                dict,
+            ):
+                content = (
+                    item.get("content")
+                    or item.get("text")
+                    or item.get("snippet")
+                    or item.get("description")
+                    or item.get("answer")
+                    or ""
+                )
+
+                source = {
+                    "type": (
+                        item.get("type")
+                        or default_type
+                    ),
+                    "title": item.get(
+                        "title",
+                    )
+                    or item.get(
+                        "name",
+                    ),
+                    "url": item.get(
+                        "url",
+                    )
+                    or item.get(
+                        "link",
+                    ),
+                    "snippet": item.get(
+                        "snippet",
+                    ),
+                    "score": self._first_score(
+                        item,
+                    ),
+                }
+
+            else:
+                content = str(item)
+
+                source = {
+                    "type": default_type,
+                }
+
+            if not content:
+                continue
+
+            self._add_context(
+                result=result,
+                content=str(content),
+                source=source,
+            )
+
+    # ==========================================================
+    # Context
+    # ==========================================================
+
+    @staticmethod
+    def _add_context(
+        *,
+        result: RetrievedContext,
+        content: str,
+        source: dict[str, Any],
+    ) -> None:
+
+        before = len(
+            result.context,
+        )
+
+        result.add(
+            content=content,
+            source=source,
+        )
+
+        after = len(
+            result.context,
+        )
+
+        if after > before:
+            logger.debug(
+                "Context added | type=%s | "
+                "document_id=%s | chunk_id=%s",
+                source.get("type"),
+                source.get("document_id"),
+                source.get("chunk_id"),
+            )
+
+    # ==========================================================
+    # Source Helpers
+    # ==========================================================
+
+    @staticmethod
+    def _is_document_source(
+        source: dict[str, Any],
+    ) -> bool:
+
+        source_type = source.get(
+            "type",
+        )
+
+        return source_type in {
+            "document",
+            "file",
+        }
+
+    # ==========================================================
+    # Generic Method Adapter
+    # ==========================================================
+
+    @staticmethod
+    def _supported_kwargs(
+        *,
+        method: Callable[..., Any],
+        values: dict[str, Any],
+    ) -> dict[str, Any]:
+
+        try:
+            signature = inspect.signature(
+                method,
+            )
+
+        except (
+            TypeError,
+            ValueError,
+        ):
+            return {
+                key: value
+                for key, value in values.items()
+                if value is not None
+            }
+
+        parameters = signature.parameters
+
+        accepts_kwargs = any(
+            parameter.kind
+            == inspect.Parameter.VAR_KEYWORD
+            for parameter in parameters.values()
+        )
+
+        if accepts_kwargs:
+            return {
+                key: value
+                for key, value in values.items()
+                if value is not None
+            }
+
+        return {
+            key: value
+            for key, value in values.items()
+            if (
+                key in parameters
+                and value is not None
+            )
+        }

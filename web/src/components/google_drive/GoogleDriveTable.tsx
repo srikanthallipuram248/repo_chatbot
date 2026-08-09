@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+
 import GoogleDriveToolbar from "./GoogleDriveToolbar";
 import GoogleDriveRow from "./GoogleDriveRow";
 import type { GoogleDriveFile } from "./GoogleDriveRow";
@@ -7,7 +8,11 @@ import GoogleDrivePagination from "./GoogleDrivePagination";
 
 import { useAppDispatch, useAppSelector } from "@/redux/hooks";
 
-import { importFiles, loadFiles, searchFiles } from "@/redux/google_drive";
+import {
+  importFiles,
+  loadFiles,
+  searchFiles,
+} from "@/redux/google_drive";
 
 import {
   selectGoogleDriveFiles,
@@ -18,22 +23,32 @@ import {
 export default function GoogleDriveTable() {
   const dispatch = useAppDispatch();
 
-  const account = useAppSelector(selectSelectedGoogleDriveAccount);
+  const account = useAppSelector(
+    selectSelectedGoogleDriveAccount,
+  );
 
-  const files = useAppSelector(selectGoogleDriveFiles);
+  const files = useAppSelector(
+    selectGoogleDriveFiles,
+  );
 
-  const loading = useAppSelector(selectGoogleDriveLoading);
+  const loading = useAppSelector(
+    selectGoogleDriveLoading,
+  );
 
   const [search, setSearch] = useState("");
-
   const [selected, setSelected] = useState<string[]>([]);
-
   const [currentPage, setCurrentPage] = useState(1);
 
   const pageSize = 10;
 
+  // ==========================================================
+  // Load Google Drive Files
+  // ==========================================================
+
   useEffect(() => {
-    if (!account) return;
+    if (!account) {
+      return;
+    }
 
     dispatch(
       loadFiles({
@@ -42,53 +57,109 @@ export default function GoogleDriveTable() {
     );
   }, [dispatch, account]);
 
+  // ==========================================================
+  // Search Google Drive Files
+  // ==========================================================
+
   useEffect(() => {
-    if (!account) return;
+    if (!account) {
+      return;
+    }
 
     const keyword = search.trim();
 
-    if (keyword.length === 0) {
+    if (!keyword) {
       dispatch(
         loadFiles({
           accountId: account.id,
         }),
       );
-    } else {
-      dispatch(
-        searchFiles({
-          accountId: account.id,
-          keyword,
-        }),
-      );
+      return;
     }
+
+    dispatch(
+      searchFiles({
+        accountId: account.id,
+        keyword,
+      }),
+    );
   }, [dispatch, account, search]);
+
+  // ==========================================================
+  // Reset Pagination When Search Changes
+  // ==========================================================
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search]);
+
+  // ==========================================================
+  // Files
+  // ==========================================================
 
   const filteredFiles = useMemo(() => {
     return files;
   }, [files]);
 
-  const paginatedFiles = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
+  // ==========================================================
+  // Pagination
+  // ==========================================================
 
-    return filteredFiles.slice(start, start + pageSize);
-  }, [filteredFiles, currentPage]);
+  const paginatedFiles = useMemo(() => {
+    const start =
+      (currentPage - 1) * pageSize;
+
+    return filteredFiles.slice(
+      start,
+      start + pageSize,
+    );
+  }, [
+    filteredFiles,
+    currentPage,
+  ]);
+
+  // ==========================================================
+  // Selection
+  // ==========================================================
 
   const allSelected =
     paginatedFiles.length > 0 &&
-    paginatedFiles.every((file) => selected.includes(file.id));
+    paginatedFiles.every((file) =>
+      selected.includes(file.id),
+    );
 
   const toggleAll = () => {
     if (allSelected) {
-      setSelected([]);
+      setSelected((previous) =>
+        previous.filter(
+          (id) =>
+            !paginatedFiles.some(
+              (file) => file.id === id,
+            ),
+        ),
+      );
+
       return;
     }
 
-    setSelected(paginatedFiles.map((file) => file.id));
+    setSelected((previous) => {
+      const next = new Set(previous);
+
+      paginatedFiles.forEach((file) => {
+        next.add(file.id);
+      });
+
+      return Array.from(next);
+    });
   };
 
   const toggleRow = (id: string) => {
-    setSelected((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    setSelected((previous) =>
+      previous.includes(id)
+        ? previous.filter(
+            (item) => item !== id,
+          )
+        : [...previous, id],
     );
   };
 
@@ -96,8 +167,14 @@ export default function GoogleDriveTable() {
     setSelected([]);
   };
 
+  // ==========================================================
+  // Refresh
+  // ==========================================================
+
   const handleRefresh = () => {
-    if (!account) return;
+    if (!account) {
+      return;
+    }
 
     dispatch(
       loadFiles({
@@ -106,8 +183,38 @@ export default function GoogleDriveTable() {
     );
   };
 
-  const handleImport = async (forceUpload = false) => {
-    if (!account || selected.length === 0) return;
+  // ==========================================================
+  // Import Selected Files
+  //
+  // forceUpload is ALWAYS a boolean.
+  //
+  // Important:
+  // Do not pass handleImport directly to a button because
+  // React may pass the click event as the first argument.
+  // ==========================================================
+
+  const handleImport = async (
+    forceUpload: boolean = false,
+  ) => {
+    if (!account) {
+      toast.error(
+        "Please select a Google Drive account.",
+      );
+      return;
+    }
+
+    if (selected.length === 0) {
+      toast.error(
+        "Please select at least one file.",
+      );
+      return;
+    }
+
+    // Defensive protection against accidental
+    // React SyntheticEvent values.
+    if (typeof forceUpload !== "boolean") {
+      forceUpload = false;
+    }
 
     try {
       const result = await dispatch(
@@ -118,7 +225,10 @@ export default function GoogleDriveTable() {
         }),
       ).unwrap();
 
-      toast.success(result.message);
+      toast.success(
+        result?.message ??
+          "Files imported successfully.",
+      );
 
       setSelected([]);
 
@@ -127,13 +237,62 @@ export default function GoogleDriveTable() {
           accountId: account.id,
         }),
       );
-    } catch (error: any) {
-      const detail = error?.detail;
+    } catch (error: unknown) {
+      // ======================================================
+      // Normalize API error
+      // ======================================================
 
-      if (detail?.code === "DUPLICATE_DOCUMENT") {
+      const apiError =
+        error as {
+          detail?: {
+            code?: string;
+            message?: string;
+            document_id?: number;
+            document_title?: string;
+            uploaded_at?: string;
+          };
+          message?: string;
+          status?: number;
+          response?: {
+            data?: {
+              detail?:
+                | {
+                    code?: string;
+                    message?: string;
+                    document_id?: number;
+                    document_title?: string;
+                    uploaded_at?: string;
+                  }
+                | string;
+              message?: string;
+            };
+          };
+        };
+
+      const detail =
+        apiError?.detail ??
+        apiError?.response?.data?.detail;
+
+      // ======================================================
+      // Duplicate Document
+      // ======================================================
+
+      if (
+        typeof detail === "object" &&
+        detail?.code ===
+          "DUPLICATE_DOCUMENT"
+      ) {
+        const documentTitle =
+          detail.document_title ??
+          "this document";
+
+        const message =
+          detail.message ??
+          "This document has already been uploaded.";
+
         const confirmed = window.confirm(
-          `${detail.message}\n\n` +
-            `Document: ${detail.document_title}\n\n` +
+          `${message}\n\n` +
+            `Document: ${documentTitle}\n\n` +
             `Do you want to upload it again?`,
         );
 
@@ -144,12 +303,43 @@ export default function GoogleDriveTable() {
         return;
       }
 
-      toast.error(detail?.message ?? "Failed to import files.");
+      // ======================================================
+      // Backend String Error
+      // ======================================================
+
+      if (typeof detail === "string") {
+        toast.error(detail);
+        return;
+      }
+
+      // ======================================================
+      // Generic Error
+      // ======================================================
+
+      const errorMessage =
+        typeof detail === "object"
+          ? detail?.message
+          : undefined;
+
+      toast.error(
+        errorMessage ??
+          apiError?.message ??
+          apiError?.response?.data?.message ??
+          "Failed to import files.",
+      );
     }
   };
 
+  // ==========================================================
+  // Render
+  // ==========================================================
+
   return (
-    <div className="overflow-hidden rounded-3xl border border-gray-200 bg-white shadow-sm">
+    <div className="w-full">
+      {/* ======================================================
+          Toolbar
+          ====================================================== */}
+
       <GoogleDriveToolbar
         search={search}
         selectedCount={selected.length}
@@ -158,8 +348,27 @@ export default function GoogleDriveTable() {
         onRefresh={handleRefresh}
         onFilter={() => {}}
         onClearSelection={clearSelection}
-        onIndexSelected={handleImport}
+
+        /*
+         * IMPORTANT:
+         *
+         * Do NOT use:
+         *
+         * onIndexSelected={handleImport}
+         *
+         * because the button click event can become
+         * forceUpload.
+         *
+         * Always call the function explicitly.
+         */
+        onIndexSelected={() =>
+          handleImport(false)
+        }
       />
+
+      {/* ======================================================
+          Table
+          ====================================================== */}
 
       <div className="overflow-x-auto">
         <table className="min-w-full">
@@ -170,6 +379,11 @@ export default function GoogleDriveTable() {
                   type="checkbox"
                   checked={allSelected}
                   onChange={toggleAll}
+                  disabled={
+                    loading ||
+                    paginatedFiles.length === 0
+                  }
+                  aria-label="Select all files"
                 />
               </th>
 
@@ -189,28 +403,65 @@ export default function GoogleDriveTable() {
                 Open
               </th>
 
-              <th className="w-16 px-6 py-4"></th>
+              <th className="w-16 px-6 py-4" />
             </tr>
           </thead>
 
           <tbody>
+            {/* ==================================================
+                No Account
+                ================================================== */}
+
             {!account ? (
               <tr>
-                <td colSpan={6} className="px-6 py-20">
+                <td
+                  colSpan={6}
+                  className="px-6 py-20"
+                >
                   <div className="flex flex-col items-center justify-center text-center">
                     <h3 className="text-lg font-semibold text-slate-900">
                       No Google Account Selected
                     </h3>
 
                     <p className="mt-2 max-w-md text-sm text-gray-500">
-                      Connect a Google Drive account to browse your files.
+                      Connect a Google Drive
+                      account to browse your
+                      files.
                     </p>
                   </div>
                 </td>
               </tr>
-            ) : paginatedFiles.length === 0 ? (
+            ) : /* ==================================================
+                 Loading
+                 ================================================== */
+
+            loading &&
+              paginatedFiles.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-6 py-20">
+                <td
+                  colSpan={6}
+                  className="px-6 py-20"
+                >
+                  <div className="flex flex-col items-center justify-center text-center">
+                    <div className="mb-4 h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
+
+                    <h3 className="text-sm font-medium text-slate-700">
+                      Loading Google Drive
+                      files...
+                    </h3>
+                  </div>
+                </td>
+              </tr>
+            ) : /* ==================================================
+                 Empty
+                 ================================================== */
+
+            paginatedFiles.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={6}
+                  className="px-6 py-20"
+                >
                   <div className="flex flex-col items-center justify-center text-center">
                     <div className="mb-5 rounded-full bg-gray-100 p-5">
                       <svg
@@ -226,6 +477,7 @@ export default function GoogleDriveTable() {
                         className="text-gray-400"
                       >
                         <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+
                         <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
                       </svg>
                     </div>
@@ -242,12 +494,20 @@ export default function GoogleDriveTable() {
                   </div>
                 </td>
               </tr>
-            ) : (
+            ) : /* ==================================================
+                 Files
+                 ================================================== */
+
+            (
               paginatedFiles.map((file) => (
                 <GoogleDriveRow
                   key={file.id}
-                  file={file as GoogleDriveFile}
-                  checked={selected.includes(file.id)}
+                  file={
+                    file as GoogleDriveFile
+                  }
+                  checked={selected.includes(
+                    file.id,
+                  )}
                   onSelect={toggleRow}
                 />
               ))
@@ -255,6 +515,11 @@ export default function GoogleDriveTable() {
           </tbody>
         </table>
       </div>
+
+      {/* ======================================================
+          Pagination
+          ====================================================== */}
+
       <GoogleDrivePagination
         currentPage={currentPage}
         totalItems={filteredFiles.length}

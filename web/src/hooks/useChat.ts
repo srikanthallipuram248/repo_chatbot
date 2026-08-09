@@ -943,10 +943,75 @@ export const useChat = () => {
             },
 
             onSources: (sources: ChatSource[]) => {
-              updateAssistantMessage(assistantMessage.id, (message) => ({
-                ...message,
-                sources,
-              }));
+              const normalizedSources = Array.isArray(sources)
+                ? sources
+                    .filter(Boolean)
+                    .map((source) => ({
+                      ...source,
+                      document_id:
+                        source.document_id !== undefined &&
+                        source.document_id !== null
+                          ? String(source.document_id)
+                          : undefined,
+                      chunk_id:
+                        source.chunk_id !== undefined &&
+                        source.chunk_id !== null
+                          ? String(source.chunk_id)
+                          : undefined,
+                      page:
+                        source.page !== undefined &&
+                        source.page !== null
+                          ? Number(source.page)
+                          : undefined,
+                      page_number:
+                        source.page_number !== undefined &&
+                        source.page_number !== null
+                          ? Number(source.page_number)
+                          : undefined,
+                      score:
+                        source.score !== undefined &&
+                        source.score !== null
+                          ? Number(source.score)
+                          : undefined,
+                    }))
+                : [];
+
+              if (import.meta.env.DEV) {
+                console.log(
+                  "========== LIVE SOURCES ==========",
+                );
+
+                console.log(
+                  "Assistant message:",
+                  assistantMessage.id,
+                );
+
+                console.log(
+                  "Sources received:",
+                  normalizedSources,
+                );
+
+                console.log(
+                  "Source count:",
+                  normalizedSources.length,
+                );
+
+                console.log(
+                  "===================================",
+                );
+              }
+
+              updateAssistantMessage(
+                assistantMessage.id,
+                (message) => ({
+                  ...message,
+
+                  // IMPORTANT:
+                  // Preserve the sources on the currently
+                  // streaming assistant message.
+                  sources: normalizedSources,
+                }),
+              );
             },
 
             onMetadata: async (metadata) => {

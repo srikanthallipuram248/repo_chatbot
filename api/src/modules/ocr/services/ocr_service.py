@@ -2,35 +2,40 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Any
 
 from src.ai.providers.base_ocr_provider import BaseOCRProvider
 from src.ai.providers.provider_factory import ProviderFactory
 from src.core.logging import get_logger
+from src.modules.ocr.models.ocr_result import OCRResult
 from src.modules.ocr.services.image_preprocessor import ImagePreprocessor
 from src.modules.ocr.services.text_postprocessor import TextPostprocessor
 from src.modules.ocr.utils.file_validator import FileValidator
-from src.modules.ocr.models.ocr_result import OCRResult
 
 logger = get_logger(__name__)
 
 
 class OCRService:
     """
-    OCR Service
+    Generic OCR capability.
 
-    Pipeline
+    Responsibilities
+    ----------------
+    - Validate an image.
+    - Preprocess the image.
+    - Execute OCR through the configured provider.
+    - Clean the extracted text.
+    - Return a normalized OCRResult.
 
-        File
-          ↓
-    File Validation
-          ↓
-    Image Preprocessing
-          ↓
-      OCR Provider
-          ↓
-    Text Postprocessing
-          ↓
-       Clean Text
+    This service does NOT:
+    - detect user intent
+    - search uploaded files
+    - list images
+    - store files
+    - generate final AI answers
+    - perform visual/image understanding
+
+    Those responsibilities belong to other capabilities.
     """
 
     def __init__(
@@ -58,122 +63,130 @@ class OCRService:
             else TextPostprocessor()
         )
 
+    # ==========================================================
+    # Generic Capability Entry Point
+    # ==========================================================
+
+    async def execute(
+        self,
+        *,
+        operation: str | None = None,
+        image_path: str | Path | None = None,
+        **_: Any,
+    ) -> OCRResult:
+        """
+        Execute an OCR capability request.
+
+        The router can use this method without knowing
+        the internal OCR implementation.
+        """
+
+        if not image_path:
+            return OCRResult.failure(
+                message="Image path is required for OCR."
+            )
+
+        return self.extract_text(
+            image_path=image_path,
+        )
+
+    # ==========================================================
+    # OCR
+    # ==========================================================
+
     def extract_text(
         self,
         image_path: str | Path,
     ) -> OCRResult:
         """
-        Extract text from an image.
+        Extract and clean text from an image.
 
-        Parameters
-        ----------
-        image_path:
-            Path to the image.
+        Pipeline:
 
-        Returns
-        -------
-        str
-            Cleaned OCR text.
+            File
+              ↓
+            Validation
+              ↓
+            Preprocessing
+              ↓
+            OCR Provider
+              ↓
+            Postprocessing
+              ↓
+            OCRResult
         """
 
-        start_time = time.perf_counter()
-
+        started = time.perf_counter()
         image_path = Path(image_path)
 
-        logger.info("=" * 80)
-        logger.info("OCR PIPELINE STARTED")
-        logger.info("Input File : %s", image_path)
-        logger.info("=" * 80)
+        logger.info(
+            "OCR started | file=%s",
+            image_path,
+        )
 
         try:
+            self._validate(image_path)
 
-            # ======================================================
-            # Validate File
-            # ======================================================
-
-            FileValidator.validate(image_path)
-
-            logger.info("✓ File validation completed")
-
-            # ======================================================
-            # Preprocess Image
-            # ======================================================
-
-            processed_image = self._preprocessor.preprocess(
+            image = self._preprocessor.preprocess(
                 image_path
             )
 
-            logger.info("✓ Image preprocessing completed")
-
-            # ======================================================
-            # OCR Extraction
-            # ======================================================
-
-            ocr_result = self._provider.extract_text(
-                processed_image
+            result = self._provider.extract_text(
+                image
             )
 
-            if not ocr_result.success:
-
-                logger.error(
-                    "OCR failed: %s",
-                    ocr_result.message,
+            if not result.success:
+                logger.warning(
+                    "OCR provider failed | file=%s | error=%s",
+                    image_path,
+                    result.message,
                 )
+                return result
 
-                return ocr_result
-
-            logger.info("=" * 80)
-            logger.info("RAW OCR OUTPUT")
-            logger.info("=" * 80)
-
-            if ocr_result.has_text:
-                logger.info("\n%s", ocr_result.text)
-            else:
-                logger.warning(ocr_result.message)
-
-            logger.info("=" * 80)
-
-            # ======================================================
-            # Text Cleaning
-            # ======================================================
-
-            cleaned_text = self._postprocessor.clean(
-                ocr_result.text
+            result.text = self._postprocessor.clean(
+                result.text or ""
             )
 
-            ocr_result.text = cleaned_text
-            ocr_result.lines = len(cleaned_text.splitlines())
-            ocr_result.words = len(cleaned_text.split())
+            result.lines = len(
+                result.text.splitlines()
+            )
 
-            logger.info("=" * 80)
-            logger.info("CLEANED OCR OUTPUT")
-            logger.info("=" * 80)
+            result.words = len(
+                result.text.split()
+            )
 
-            if cleaned_text.strip():
-                logger.info("\n%s", cleaned_text)
-            else:
-                logger.warning("Cleaned OCR text is empty.")
+            logger.info(
+                "OCR completed | file=%s | characters=%d | "
+                "words=%d | elapsed=%.2fs",
+                image_path.name,
+                len(result.text),
+                result.words,
+                time.perf_counter() - started,
+            )
 
-            logger.info("=" * 80)
-
-            elapsed = time.perf_counter() - start_time
-
-            logger.info("OCR completed successfully.")
-            logger.info("Characters extracted : %d", len(cleaned_text))
-            logger.info("Execution Time       : %.2f seconds", elapsed)
-            logger.info("Processed File       : %s", image_path.name)
-            logger.info("=" * 80)
-
-            return ocr_result
+            return result
 
         except Exception as exc:
 
             logger.exception(
-                "OCR failed for '%s'. Error: %s",
+                "OCR failed | file=%s | error=%s",
                 image_path,
                 exc,
             )
 
             return OCRResult.failure(
-                message=str(exc),
+                message=str(exc)
             )
+
+    # ==========================================================
+    # Validation
+    # ==========================================================
+
+    @staticmethod
+    def _validate(
+        image_path: Path,
+    ) -> None:
+
+        FileValidator.validate(
+            image_path
+        )
