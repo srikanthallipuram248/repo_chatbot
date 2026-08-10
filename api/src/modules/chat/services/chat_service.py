@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -16,6 +18,7 @@ from src.modules.chat.schemas.responses.chat_response import ChatResponse
 
 from src.core.logging import get_logger
 
+
 logger = get_logger(__name__)
 
 
@@ -27,27 +30,36 @@ class ChatService:
         1. Validate conversation
         2. Save user message
         3. Load conversation history
-        4. Execute LangGraph
+        4. Execute AIEngine
         5. Save assistant response
         6. Return result
+
+    The service remains generic and does not inspect the
+    user's question or contain source-specific routing logic.
     """
 
-    # ---------------------------------------------------------
-    # Shared Chat Graph
-    # ---------------------------------------------------------
-
-    # _graph = ChatGraph()
-
-    def __init__(self, db: Session):
+    def __init__(
+        self,
+        db: Session,
+    ) -> None:
 
         self.db = db
 
-        self.conversation_service = ConversationService(db)
-        self.message_service = MessageService(db)
-        self.memory = MemoryService(db)
+        self.conversation_service = ConversationService(
+            db
+        )
 
-        # self.graph = self._graph
-        self.ai_engine = AIEngine(db)
+        self.message_service = MessageService(
+            db
+        )
+
+        self.memory = MemoryService(
+            db
+        )
+
+        self.ai_engine = AIEngine(
+            db
+        )
 
     # ==========================================================
     # Normal Chat
@@ -62,18 +74,21 @@ class ChatService:
         document_ids: Optional[list[int]] = None,
         image_ids: Optional[list[int]] = None,
         repository_id: str | None = None,
+        database_connection_id: str | None = None,
         web_search: bool = False,
     ) -> ChatResponse:
 
         question = question.strip()
 
         logger.info(
-            "Processing chat request for conversation %s",
+            "Processing chat request | conversation=%s",
             conversation_id,
         )
 
         if not question:
-            raise ValueError("Question cannot be empty.")
+            raise ValueError(
+                "Question cannot be empty."
+            )
 
         history = await self._prepare_chat(
             conversation_id=conversation_id,
@@ -81,11 +96,12 @@ class ChatService:
             user_id=user_id,
         )
 
-        # -----------------------------------------------------
-        # Execute Graph
-        # -----------------------------------------------------
+        # ------------------------------------------------------
+        # Execute AI Engine
+        # ------------------------------------------------------
 
         try:
+
             result = await self.ai_engine.execute(
                 user_id=user_id,
                 conversation_id=conversation_id,
@@ -94,43 +110,34 @@ class ChatService:
                 document_ids=document_ids,
                 image_ids=image_ids,
                 repository_id=repository_id,
+                database_connection_id=database_connection_id,
                 web_search=web_search,
             )
+
         except Exception:
-            logger.exception("ChatService failed")
-            raise
 
-        # -----------------------------------------------------
-        # Save repository assistant response immediately
-        # -----------------------------------------------------
-
-        if result.metadata and result.metadata.get("repository_used"):
-            await self._save_assistant_message(
-                conversation_id=conversation_id,
-                content=result.answer,
-                sources=[],
-                message_metadata=result.metadata,
+            logger.exception(
+                "ChatService failed."
             )
 
-            return result
+            raise
+
+        # ------------------------------------------------------
+        # Save Assistant Response
+        # ------------------------------------------------------
+
+        await self._save_assistant_message(
+            conversation_id=conversation_id,
+            content=result.answer or "",
+            sources=result.sources,
+            message_metadata=result.metadata,
+        )
 
         logger.info(
-            "Conversation %s completed | sources=%d",
+            "Conversation completed | conversation=%s | sources=%d",
             conversation_id,
             len(result.sources),
         )
-
-        # -----------------------------------------------------
-        # Save Assistant Message
-        # -----------------------------------------------------
-
-        if not (result.metadata and result.metadata.get("repository_used")):
-            await self._save_assistant_message(
-                conversation_id=conversation_id,
-                content=result.answer or "",
-                sources=result.sources,
-                message_metadata=result.metadata,
-            )
 
         return result
 
@@ -147,13 +154,16 @@ class ChatService:
         document_ids: Optional[list[int]] = None,
         image_ids: Optional[list[int]] = None,
         repository_id: str | None = None,
+        database_connection_id: str | None = None,
         web_search: bool = False,
     ):
 
         question = question.strip()
 
         if not question:
-            raise ValueError("Question cannot be empty.")
+            raise ValueError(
+                "Question cannot be empty."
+            )
 
         history = await self._prepare_chat(
             conversation_id=conversation_id,
@@ -162,12 +172,14 @@ class ChatService:
         )
 
         full_answer = ""
+
         sources = []
+
         message_metadata = {}
 
-        # -----------------------------------------------------
-        # Execute Streaming Graph
-        # -----------------------------------------------------
+        # ------------------------------------------------------
+        # Execute Streaming AI Engine
+        # ------------------------------------------------------
 
         async for event in self.ai_engine.stream(
             user_id=user_id,
@@ -177,29 +189,67 @@ class ChatService:
             document_ids=document_ids,
             image_ids=image_ids,
             repository_id=repository_id,
+            database_connection_id=database_connection_id,
             web_search=web_search,
         ):
 
-            if event["type"] == "token":
-                full_answer += event["content"]
+            event_type = event.get(
+                "type"
+            )
 
-            elif event["type"] == "sources":
-                sources = event["content"]
+            # --------------------------------------------------
+            # Token
+            # --------------------------------------------------
 
-            elif event["type"] == "metadata":
-                message_metadata = event["content"]
+            if event_type == "token":
 
-            # Always forward the complete event
+                full_answer += str(
+                    event.get(
+                        "content",
+                        "",
+                    )
+                )
+
+            # --------------------------------------------------
+            # Sources
+            # --------------------------------------------------
+
+            elif event_type == "sources":
+
+                sources = (
+                    event.get(
+                        "content",
+                        [],
+                    )
+                    or []
+                )
+
+            # --------------------------------------------------
+            # Metadata
+            # --------------------------------------------------
+
+            elif event_type == "metadata":
+
+                value = event.get(
+                    "content",
+                    {},
+                )
+
+                if isinstance(
+                    value,
+                    dict,
+                ):
+                    message_metadata = value
+
+            # --------------------------------------------------
+            # Forward event
+            # --------------------------------------------------
+
             yield event
 
-            logger.debug(
-                "Streaming answer length=%d characters, sources=%d",
-                len(full_answer),
-                len(sources),
-            )
-        # -----------------------------------------------------
-        # Save Assistant Message
-        # -----------------------------------------------------
+        # ------------------------------------------------------
+        # Save complete assistant response
+        # ------------------------------------------------------
 
         await self._save_assistant_message(
             conversation_id=conversation_id,
@@ -208,9 +258,20 @@ class ChatService:
             message_metadata=message_metadata,
         )
 
-    # ===========================================
-    # Helpers
-    # ===========================================
+        logger.debug(
+            "Streaming response saved | "
+            "conversation=%s | "
+            "answer_length=%d | "
+            "sources=%d",
+            conversation_id,
+            len(full_answer),
+            len(sources),
+        )
+
+    # ==========================================================
+    # Prepare Chat
+    # ==========================================================
+
     async def _prepare_chat(
         self,
         *,
@@ -222,51 +283,88 @@ class ChatService:
         Validate conversation, update title,
         save user message and load history.
         """
-        print("\n========== _prepare_chat START ==========")
-        print("Conversation ID:", conversation_id)
-        print("User ID:", user_id)
-        print("Question:", question)
-        print("=========================================\n")
 
-        conversation = await self.conversation_service.get_by_id(
-            conversation_id=conversation_id,
-            user_id=user_id,
+        logger.debug(
+            "Preparing chat | conversation=%s user=%s",
+            conversation_id,
+            user_id,
         )
-        print("✓ Conversation found:", conversation.id)
+
+        # ------------------------------------------------------
+        # Validate conversation
+        # ------------------------------------------------------
+
+        conversation = (
+            await self.conversation_service.get_by_id(
+                conversation_id=conversation_id,
+                user_id=user_id,
+            )
+        )
+
+        # ------------------------------------------------------
+        # Update title
+        # ------------------------------------------------------
 
         await self.conversation_service.update_title(
             conversation=conversation,
             question=question,
         )
-        print("✓ Conversation title updated")
 
-        print("Calling create_user_message()...")
+        # ------------------------------------------------------
+        # Save user message
+        # ------------------------------------------------------
 
         await self.message_service.create_user_message(
             conversation_id=conversation_id,
             content=question,
         )
 
-        print("✓ create_user_message() finished")
+        # ------------------------------------------------------
+        # Load history
+        # ------------------------------------------------------
 
-        history = await self.memory.get_history(conversation_id)
-        print("History loaded:", len(history))
-        print("========== _prepare_chat END ==========\n")
+        history = await self.memory.get_history(
+            conversation_id
+        )
+
+        logger.debug(
+            "Chat prepared | "
+            "conversation=%s | "
+            "history_messages=%d",
+            conversation_id,
+            len(history),
+        )
 
         return history
+
+    # ==========================================================
+    # Source Serialization
+    # ==========================================================
 
     @staticmethod
     def _serialize_sources(
         sources,
     ):
         """
-        Convert sources into serializable dictionaries.
+        Convert source objects into serializable dictionaries.
         """
 
+        if not sources:
+            return []
+
         return [
-            source.model_dump() if hasattr(source, "model_dump") else source
+            source.model_dump()
+            if hasattr(
+                source,
+                "model_dump",
+            )
+            else source
             for source in sources
         ]
+
+    # ==========================================================
+    # Save Assistant Message
+    # ==========================================================
 
     async def _save_assistant_message(
         self,
@@ -277,12 +375,16 @@ class ChatService:
         message_metadata: dict | None = None,
     ) -> None:
         """
-        Save assistant response.
+        Save the generated assistant response.
         """
 
         try:
 
-            serialized_sources = self._serialize_sources(sources)
+            serialized_sources = (
+                self._serialize_sources(
+                    sources
+                )
+            )
 
             await self.message_service.create_assistant_message(
                 conversation_id=conversation_id,
@@ -291,8 +393,9 @@ class ChatService:
                 message_metadata=message_metadata,
             )
 
-        except Exception as e:
+        except Exception as exc:
+
             logger.exception(
                 "Failed to save assistant message: %s",
-                e,
+                exc,
             )

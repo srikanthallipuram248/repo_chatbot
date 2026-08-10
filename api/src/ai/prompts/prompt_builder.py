@@ -8,17 +8,24 @@ from src.core.config import settings
 
 class PromptBuilder:
     """
-    Build provider-independent prompts for the AI engine.
+    Build provider-independent prompts.
 
-    Supports:
+    Responsibilities:
 
         conversation history
-        +
-        retrieved enterprise knowledge
-        +
+                +
+        retrieved evidence
+                +
         current question
+                +
+        optional semantic context
+                ↓
+        provider-independent messages
 
-    The builder does not know where knowledge came from.
+    This class does not know which system produced the evidence.
+
+    Evidence may originate from any currently supported or future
+    capability. The builder treats all evidence uniformly.
     """
 
     MAX_HISTORY_MESSAGES = getattr(
@@ -39,50 +46,63 @@ class PromptBuilder:
         "assistant",
     }
 
-    _GROUNDING_PROMPT = """
-Enterprise Knowledge
+    _EVIDENCE_PROMPT = """
+The application supplied the following evidence relevant to the
+current request.
 
-The following evidence was retrieved from the application's
-connected knowledge sources.
+Use the evidence when it is relevant to answering the user's
+question.
 
-Grounding rules:
+Evidence rules:
 
-1. Use the retrieved evidence as the primary source for
-   enterprise-specific facts.
-2. Answer the user's question using the relevant evidence.
-3. Combine relevant information across multiple chunks when needed.
-4. Ignore irrelevant or conflicting unrelated chunks.
-5. Never invent document-specific facts, names, numbers, dates,
-   policies, code, configuration, or other details.
-6. If the retrieved evidence does not contain enough information,
-   clearly say that the available knowledge is insufficient.
-7. General knowledge may be used only to explain or clarify the
-   retrieved evidence.
-8. Never expose internal retrieval details such as chunk IDs,
-   embedding values, vector scores, BM25 scores, or reranker scores.
-9. Do not mention the retrieval process unless the user asks about it.
+1. Prefer supplied evidence for claims that depend on the supplied
+   information.
 
-For images, screenshots, scanned documents, diagrams, charts,
-and OCR content:
+2. Combine relevant evidence when the answer requires information
+   from multiple pieces of evidence.
 
-- Use available OCR and visual information.
-- Distinguish clearly between what is visible and what is inferred.
-- Explain errors, warnings, code, diagrams, tables, and charts when
-  relevant to the question.
-- Do not claim visual information that is not present in the evidence.
+3. Ignore evidence that is not relevant to the current question.
 
-Retrieved evidence begins below.
+4. Do not invent facts, values, identifiers, names, dates, events,
+   configurations, code, measurements, or other details that are
+   not supported by the evidence or reliable general knowledge.
+
+5. Distinguish between information directly supported by evidence
+   and reasonable interpretation.
+
+6. If the supplied evidence is insufficient to answer a question
+   that depends on it, clearly state that the available information
+   is insufficient.
+
+7. General knowledge may be used when appropriate for explanation
+   or when the question does not depend on private or supplied
+   information.
+
+8. Do not expose internal implementation details such as retrieval
+   algorithms, vector representations, ranking scores, internal
+   identifiers, or system-only metadata unless explicitly requested
+   and appropriate.
+
+9. Do not claim that information was found in a source unless the
+   supplied evidence supports that claim.
+
+10. When evidence from multiple sources differs, do not silently
+    merge contradictory facts. Explain the relevant difference when
+    it affects the answer.
+
+The evidence is provided below.
 """.strip()
 
-    _NO_CONTEXT_PROMPT = """
-No enterprise knowledge was retrieved.
+    _NO_EVIDENCE_PROMPT = """
+No external or application-provided evidence was supplied for this
+request.
 
-Use general knowledge only when the question can be answered
-without private or enterprise-specific information.
+Answer using general knowledge when the question can reasonably be
+answered without external or private information.
 
-If the question depends on a document, repository, database,
-connected application, or other unavailable enterprise source,
-say that the required information was not found.
+If the request clearly depends on information that is not present
+in the supplied context, state that the required information is not
+available rather than inventing an answer.
 """.strip()
 
     # =========================================================
@@ -98,7 +118,7 @@ say that the required information was not found.
         metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Build the final provider-independent message list.
+        Build provider-independent messages.
         """
 
         question = (
@@ -114,19 +134,14 @@ say that the required information was not found.
             context or ""
         ).strip()
 
-        history = (
-            history or []
-        )
-
-        metadata = (
-            metadata or {}
-        )
+        history = history or []
+        metadata = metadata or {}
 
         context = self._limit_context(
             context
         )
 
-        messages = [
+        messages: list[dict[str, str]] = [
             {
                 "role": "system",
                 "content": SYSTEM_PROMPT,
@@ -143,9 +158,9 @@ say that the required information was not found.
             {
                 "role": "system",
                 "content": (
-                    self._GROUNDING_PROMPT
+                    self._EVIDENCE_PROMPT
                     if context
-                    else self._NO_CONTEXT_PROMPT
+                    else self._NO_EVIDENCE_PROMPT
                 ),
             }
         )
@@ -155,7 +170,7 @@ say that the required information was not found.
                 {
                     "role": "system",
                     "content": (
-                        "RETRIEVED EVIDENCE\n\n"
+                        "SUPPLIED EVIDENCE\n\n"
                         + context
                     ),
                 }
@@ -196,7 +211,7 @@ say that the required information was not found.
         result: list[dict[str, str]] = []
 
         for message in history[
-            -self.MAX_HISTORY_MESSAGES :
+            -self.MAX_HISTORY_MESSAGES:
         ]:
 
             if not isinstance(
@@ -244,24 +259,23 @@ say that the required information was not found.
         context: str,
     ) -> str:
         """
-        Prevent oversized prompts.
+        Apply the final prompt-size safety boundary.
 
-        ContextBuilder should normally perform the primary
-        context budgeting; this is a final safety boundary.
+        Retrieval/context services should perform the primary
+        evidence budgeting before reaching this layer.
         """
 
         if len(context) <= self.MAX_CONTEXT_CHARACTERS:
             return context
 
-        logger = getattr(
-            __import__(
-                "logging"
-            ),
-            "getLogger",
-        )(__name__)
+        import logging
+
+        logger = logging.getLogger(
+            __name__
+        )
 
         logger.warning(
-            "Context exceeded prompt limit: %d > %d",
+            "Evidence exceeded prompt limit: %d > %d",
             len(context),
             self.MAX_CONTEXT_CHARACTERS,
         )

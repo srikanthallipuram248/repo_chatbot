@@ -774,6 +774,31 @@ class GoogleDriveAuthService:
     # Default Account
     # ==========================================================
 
+    def get_default_account(
+        self,
+        user_id: int,
+    ):
+        """
+        Return the active default Google Drive account for a user.
+
+        Account ownership and active/default filtering remain inside
+        the repository layer. The service only exposes that contract
+        to downstream Google Drive capabilities.
+        """
+
+        if user_id is None:
+            raise ValueError(
+                "user_id is required to resolve a Google Drive account."
+            )
+
+        return self.repository.get_default_account(
+            user_id,
+        )
+
+    # ==========================================================
+    # Set Default Account
+    # ==========================================================
+
     def set_default_account(
         self,
         user_id: int,

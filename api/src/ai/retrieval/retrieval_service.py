@@ -201,6 +201,9 @@ class RetrievalService:
             KnowledgeSource.FILE:
                 self._retrieve_files,
 
+            KnowledgeSource.MEDIA:
+                self._retrieve_media,
+
             KnowledgeSource.DATABASE:
                 self._retrieve_database,
 
@@ -235,7 +238,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
         auto_file_search: bool = True,
     ) -> RetrievedContext:
         """
@@ -273,7 +278,9 @@ class RetrievalService:
         sources = self._resolve_sources(
             intent=intent,
             document_ids=document_ids,
+            image_ids=image_ids,
             repository_id=repository_id,
+            filters=filters,
             auto_file_search=auto_file_search,
         )
 
@@ -360,7 +367,9 @@ class RetrievalService:
                     user_id=user_id,
                     conversation_id=conversation_id,
                     document_ids=document_ids,
+                    image_ids=image_ids,
                     repository_id=repository_id,
+                    filters=filters,
                 )
 
                 logger.info(
@@ -484,130 +493,70 @@ class RetrievalService:
         *,
         intent: IntentResult,
         document_ids: list[int] | None,
+        image_ids: list[int] | None,
         repository_id: str | None,
+        filters: dict[str, Any] | None,
         auto_file_search: bool,
     ) -> list[KnowledgeSource]:
         """
-        Resolve knowledge sources safely.
+        Resolve the capabilities requested by the semantic intent.
 
-        Rules
-        -----
-        1. Explicit document IDs enable document retrieval.
-        2. Explicit repository ID enables repository retrieval.
-        3. Intent sources are respected only when the required
-        scope exists.
-        4. Repository retrieval is NEVER enabled without a
-        repository_id.
-        5. Uploaded documents can be searched automatically.
-        6. UNKNOWN sources are removed.
-        7. Duplicate sources are removed.
+        This method does not inspect question text. It only applies
+        application-controlled scope constraints.
 
-        Important
-        ---------
-        A generic question must not accidentally trigger repository
-        retrieval merely because the intent classifier returned
-        KnowledgeSource.REPOSITORY.
+        Structural requirements:
+        - repository retrieval requires repository_id
+        - database retrieval requires connection_id
+        - unknown/unregistered sources are ignored later by the handler map
+        - explicit file/image scopes enable their respective capabilities
         """
 
-        # ----------------------------------------------------------
-        # Start with structured intent sources
-        # ----------------------------------------------------------
-
-        intent_sources = list(
-            intent.sources or []
-        )
+        requested = list(intent.sources or [])
+        merged_filters = dict(intent.filters or {})
+        merged_filters.update(filters or {})
 
         sources: list[KnowledgeSource] = []
 
-        # ----------------------------------------------------------
-        # Process intent sources safely
-        # ----------------------------------------------------------
-
-        for source in intent_sources:
-
-            # Ignore unknown capability
+        for source in requested:
             if source == KnowledgeSource.UNKNOWN:
                 continue
 
-            # ------------------------------------------------------
-            # Repository requires repository_id
-            # ------------------------------------------------------
+            if source == KnowledgeSource.REPOSITORY and not repository_id:
+                continue
 
-            if source == KnowledgeSource.REPOSITORY:
+            if source == KnowledgeSource.DATABASE and not merged_filters.get(
+                "connection_id"
+            ):
+                continue
 
-                if not repository_id:
-                    logger.debug(
-                        "Ignoring repository source because "
-                        "repository_id is missing."
-                    )
+            if source not in sources:
+                sources.append(source)
 
-                    continue
+        if document_ids and KnowledgeSource.FILE not in sources:
+            sources.append(KnowledgeSource.FILE)
 
-            sources.append(source)
+        if image_ids and KnowledgeSource.MEDIA not in sources:
+            sources.append(KnowledgeSource.MEDIA)
 
-        # ----------------------------------------------------------
-        # Explicit document selection
-        # ----------------------------------------------------------
+        if repository_id and KnowledgeSource.REPOSITORY not in sources:
+            sources.append(KnowledgeSource.REPOSITORY)
 
-        if document_ids:
+        if auto_file_search and KnowledgeSource.FILE not in sources:
+            sources.append(KnowledgeSource.FILE)
 
-            if KnowledgeSource.FILE not in sources:
-
-                sources.append(
-                    KnowledgeSource.FILE
-                )
-
-        # ----------------------------------------------------------
-        # Explicit repository selection
-        # ----------------------------------------------------------
-
-        if repository_id:
-
-            if KnowledgeSource.REPOSITORY not in sources:
-
-                sources.append(
-                    KnowledgeSource.REPOSITORY
-                )
-
-        # ----------------------------------------------------------
-        # Automatic uploaded-document search
-        # ----------------------------------------------------------
-
-        if auto_file_search:
-
-            if KnowledgeSource.FILE not in sources:
-
-                sources.append(
-                    KnowledgeSource.FILE
-                )
-
-        # ----------------------------------------------------------
-        # Final safety filter
-        #
-        # This is intentionally repeated here so that no future
-        # change accidentally allows repository retrieval without
-        # an actual repository scope.
-        # ----------------------------------------------------------
-
-        if not repository_id:
-
-            sources = [
-                source
-                for source in sources
-                if source != KnowledgeSource.REPOSITORY
-            ]
-
-        # ----------------------------------------------------------
-        # Remove duplicates while preserving order
-        # ----------------------------------------------------------
-
-        return list(
-            dict.fromkeys(
-                source
-                for source in sources
-                if source != KnowledgeSource.UNKNOWN
-            )
-        )
+        return [
+            source
+            for source in dict.fromkeys(sources)
+            if source in {
+                KnowledgeSource.FILE,
+                KnowledgeSource.MEDIA,
+                KnowledgeSource.REPOSITORY,
+                KnowledgeSource.DATABASE,
+                KnowledgeSource.STORAGE,
+                KnowledgeSource.WEB,
+                KnowledgeSource.MEMORY,
+            }
+        ]
 
     # ==========================================================
     # Document Search Adapter
@@ -619,7 +568,9 @@ class RetrievalService:
         question: str,
         knowledge_type: str | None = None,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
         user_id: int | None = None,
     ) -> dict[str, Any]:
         """
@@ -635,7 +586,9 @@ class RetrievalService:
             "question": question,
             "knowledge_type": knowledge_type,
             "document_ids": document_ids,
+            "image_ids": image_ids,
             "repository_id": repository_id,
+            "filters": filters,
             "user_id": user_id,
         }
 
@@ -747,6 +700,59 @@ class RetrievalService:
         return response
 
     # ==========================================================
+    # Media / Images
+    # ==========================================================
+
+    async def _retrieve_media(
+        self,
+        *,
+        result: RetrievedContext,
+        question: str,
+        intent: IntentResult,
+        user_id: int,
+        conversation_id: str,
+        document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
+        repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
+    ) -> None:
+        """
+        Retrieve indexed media/OCR evidence through the canonical
+        document-search capability.
+
+        Visual processing itself remains the responsibility of the
+        media/OCR pipeline; this service only retrieves indexed evidence.
+        """
+
+        search_result = await self._execute_document_search(
+            question=question,
+            knowledge_type="media",
+            document_ids=image_ids or document_ids,
+            repository_id=repository_id,
+            filters=filters,
+            user_id=user_id,
+        )
+
+        self._append_search_results(
+            result=result,
+            search_result=search_result,
+        )
+
+        documents = search_result.get("documents") or []
+
+        result.update_metadata(
+            media={
+                "used": True,
+                "found": bool(documents),
+                "count": len(documents),
+                "statistics": search_result.get(
+                    "statistics",
+                    {},
+                ),
+            },
+        )
+
+    # ==========================================================
     # Repository
     # ==========================================================
 
@@ -759,7 +765,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
 
         repository_scope = (
@@ -828,7 +836,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
 
         logger.info(
@@ -1181,7 +1191,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
 
         connection_id = intent.filters.get(
@@ -1260,7 +1272,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
         """
         Search Google Drive metadata.
@@ -1274,29 +1288,19 @@ class RetrievalService:
         been imported/indexed.
         """
 
-        account_id = intent.filters.get(
-            "account_id",
+        account_id = (
+            (filters or {}).get("account_id")
+            or intent.filters.get("account_id")
         )
 
-        if not account_id:
-            logger.warning(
-                "Google Drive retrieval requested "
-                "but account_id is missing.",
-            )
-
-            result.update_metadata(
-                storage={
-                    "used": False,
-                    "available": False,
-                    "reason": "account_id_missing",
-                },
-            )
-
-            return
-
-        response = self.google_drive.search_files(
-            account_id=int(account_id),
-            keyword=question,
+        response = self.google_drive.search(
+            query=question,
+            user_id=user_id,
+            account_id=(
+                int(account_id)
+                if account_id is not None
+                else None
+            ),
         )
 
         files = response.get(
@@ -1384,7 +1388,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
         """
         Execute the configured web provider.
@@ -1464,7 +1470,9 @@ class RetrievalService:
         user_id: int,
         conversation_id: str,
         document_ids: list[int] | None = None,
+        image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        filters: dict[str, Any] | None = None,
     ) -> None:
 
         history = (

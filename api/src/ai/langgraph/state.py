@@ -1,11 +1,17 @@
-from typing import Any, Optional, TypedDict
+from __future__ import annotations
+
+from typing import Any, TypedDict
 
 
 class GraphState(TypedDict):
     """
-    Shared state passed between LangGraph nodes.
+    Generic shared state passed between LangGraph nodes.
 
-    Each node can read and update this state.
+    The graph does not know which knowledge sources are available.
+    Source-specific retrieval is completed before generation.
+
+    The same state contract therefore works for current and future
+    capabilities.
     """
 
     # ======================================================
@@ -31,18 +37,26 @@ class GraphState(TypedDict):
     ai_enabled: bool
 
     # ======================================================
-    # Retrieval
+    # Retrieved Evidence
     # ======================================================
 
     context: str
 
     sources: list
 
-    document_ids: Optional[list[int]]
+    # Generic retrieval metadata/evidence information.
+    #
+    # This can contain structured information about the retrieved
+    # evidence without requiring the graph to know the source type.
+    evidence: list[dict[str, Any]]
 
-    documents_found: bool
-    # Whether web search is enabled for this request.
-    web_search: bool
+    # Indicates whether useful evidence was supplied.
+    #
+    # This replaces source-specific fields such as:
+    #     documents_found
+    #     web_search
+    #
+    evidence_available: bool
 
     # ======================================================
     # Generation
@@ -53,7 +67,7 @@ class GraphState(TypedDict):
     usage: dict[str, Any]
 
     # ======================================================
-    # Future Enterprise Features
+    # Execution Metadata
     # ======================================================
 
     metadata: dict[str, Any]

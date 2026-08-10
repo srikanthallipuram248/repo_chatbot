@@ -76,6 +76,11 @@ from src.modules.repositories.services.repository_dashboard_service import (
     RepositoryDashboardService,
 )
 
+from src.modules.repositories.enums.repository_status import (
+    RepositoryStatus,
+)
+
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
@@ -93,9 +98,15 @@ def process_repository(
 ) -> None:
     """
     Background repository processing.
-    Uses a fresh database session.
+
+    Creates a fresh database session and runs the complete
+    repository processing pipeline.
+
+    Any initialization or processing failure is persisted as
+    FAILED so the repository cannot remain stuck in PENDING,
+    CLONING, or another processing state indefinitely.
     """
-    
+
     print("\n========== PROCESS REPOSITORY ==========")
     print("Repository ID :", repository_id)
     print("Function Entered Successfully")
@@ -104,11 +115,21 @@ def process_repository(
     db = SessionLocal()
 
     try:
-        logger.info("Creating RepositoryService...")
+        # --------------------------------------------------
+        # Load repository
+        # --------------------------------------------------
 
-        service = RepositoryService(db)
+        logger.info(
+            "Creating RepositoryService..."
+        )
 
-        logger.info("Loading repository from database...")
+        service = RepositoryService(
+            db,
+        )
+
+        logger.info(
+            "Loading repository from database..."
+        )
 
         repository = service.get_repository(
             repository_id,
@@ -125,6 +146,10 @@ def process_repository(
             "Repository loaded successfully."
         )
 
+        # --------------------------------------------------
+        # Initialize embedding service
+        # --------------------------------------------------
+
         logger.info(
             "Initializing EmbeddingService..."
         )
@@ -135,6 +160,10 @@ def process_repository(
             "EmbeddingService initialized."
         )
 
+        # --------------------------------------------------
+        # Initialize Qdrant
+        # --------------------------------------------------
+
         logger.info(
             "Initializing QdrantService..."
         )
@@ -144,6 +173,10 @@ def process_repository(
         logger.info(
             "QdrantService initialized."
         )
+
+        # --------------------------------------------------
+        # Repository processing
+        # --------------------------------------------------
 
         processing_service = RepositoryProcessingService(
             db=db,
@@ -160,19 +193,62 @@ def process_repository(
         )
 
         logger.info(
-            "Repository processing completed."
+            "Repository processing completed | repository=%s",
+            repository_id,
         )
 
-    except Exception:
+    except Exception as exc:
+        # --------------------------------------------------
+        # ALWAYS mark repository as FAILED
+        # --------------------------------------------------
+
         logger.exception(
-            "Background repository processing failed."
+            "Background repository processing failed | "
+            "repository=%s",
+            repository_id,
         )
-        raise
+
+        try:
+            failed_service = RepositoryService(
+                db,
+            )
+
+            failed_repository = (
+                failed_service.get_repository(
+                    repository_id,
+                )
+            )
+
+            if failed_repository is not None:
+                failed_service.repository_repository.update_status(
+                    repository_id,
+                    RepositoryStatus.FAILED,
+                )
+
+                logger.error(
+                    (
+                        "Repository marked FAILED | "
+                        "repository=%s | "
+                        "error=%s"
+                    ),
+                    repository_id,
+                    str(exc),
+                )
+
+        except Exception:
+            logger.exception(
+                (
+                    "Unable to mark repository as FAILED | "
+                    "repository=%s"
+                ),
+                repository_id,
+            )
 
     finally:
         logger.info(
             "Closing background database session."
         )
+
         db.close()
 
 
@@ -218,8 +294,25 @@ def create_repository(
         print("Scheduling Background Task...")
         print("=======================================\n")
 
+        logger.warning(
+            "========== BEFORE BACKGROUND TASK =========="
+        )
+        logger.warning(
+            "Repository ID: %s",
+            repository.id,
+        )
+
         background_tasks.add_task(
             process_repository,
+            repository.id,
+        )
+
+        logger.warning(
+            "========== AFTER BACKGROUND TASK =========="
+        )
+
+        logger.info(
+            "Background repository processing task scheduled | repository=%s",
             repository.id,
         )
 
@@ -329,10 +422,6 @@ def get_repository_status(
 # Repository Search
 # ==========================================================
 
-@router.get(
-    "/{repository_id}/search",
-    summary="Semantic repository search",
-)
 def search_repository(
     repository_id: UUID,
     query: str = Query(
@@ -344,9 +433,12 @@ def search_repository(
         ge=1,
         le=50,
     ),
+    db: Session = Depends(get_db),
 ):
 
-    service = RepositorySearchService()
+    service = RepositorySearchService(
+        db,
+    )
 
     return service.search(
         repository_id=repository_id,

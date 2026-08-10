@@ -275,79 +275,192 @@ class JavaScriptParser(BaseParser):
         self,
         source: str,
     ) -> list[ParsedImport]:
+        """
+        Parse JavaScript / TypeScript imports.
+
+        Language-independent fields are stored directly on
+        ParsedImport.
+
+        JavaScript / TypeScript-specific information is stored
+        inside metadata.
+        """
 
         imports: list[ParsedImport] = []
 
-        # -----------------------------------------
+        # =========================================================
         # ES Modules
-        # -----------------------------------------
+        # =========================================================
 
-        for match in self.IMPORT_PATTERN.finditer(source):
+        for match in self.IMPORT_PATTERN.finditer(
+            source,
+        ):
 
-            names = match.group(1)
+            import_clause = match.group(1).strip()
+            module = match.group(2).strip()
 
-            module = match.group(2)
+            line = (
+                source[: match.start()].count("\n") + 1
+            )
+
+            names: list[str] = []
+            default_import: str | None = None
+            namespace_import: str | None = None
+
+            # -----------------------------------------------------
+            # Default import
+            #
+            # import React from "react"
+            # -----------------------------------------------------
+
+            if import_clause:
+
+                parts = [
+                    part.strip()
+                    for part in import_clause.split(
+                        ",",
+                        1,
+                    )
+                ]
+
+                first_part = parts[0]
+
+                if (
+                    first_part
+                    and not first_part.startswith("{")
+                    and not first_part.startswith("*")
+                ):
+                    default_import = first_part
+
+                    names.append(
+                        default_import
+                    )
+
+            # -----------------------------------------------------
+            # Named imports
+            #
+            # import { useState, useEffect } from "react"
+            # -----------------------------------------------------
+
+            named_match = re.search(
+                r"\{(.*?)\}",
+                import_clause,
+                re.DOTALL,
+            )
+
+            if named_match:
+
+                named_section = (
+                    named_match.group(1)
+                )
+
+                for value in named_section.split(","):
+
+                    value = value.strip()
+
+                    if value:
+                        names.append(value)
+
+            # -----------------------------------------------------
+            # Namespace import
+            #
+            # import * as React from "react"
+            # -----------------------------------------------------
+
+            namespace_match = re.search(
+                r"\*\s+as\s+([A-Za-z_][A-Za-z0-9_]*)",
+                import_clause,
+            )
+
+            if namespace_match:
+
+                namespace_import = (
+                    namespace_match.group(1)
+                )
+
+                names.append(
+                    f"* as {namespace_import}"
+                )
+
+            alias = (
+                default_import
+                or namespace_import
+            )
 
             imports.append(
                 ParsedImport(
                     module=module,
-                    names=[
-                        value.strip()
-                        for value in names.replace(
-                            "{",
-                            "",
-                        )
-                        .replace(
-                            "}",
-                            "",
-                        )
-                        .split(",")
-                        if value.strip()
-                    ],
-                    alias=None,
-                    line=source[: match.start()].count("\n") + 1,
+                    alias=alias,
+                    is_relative=module.startswith("."),
+                    metadata={
+                        "language": "javascript",
+                        "import_type": "es_module",
+                        "names": names,
+                        "default_import": default_import,
+                        "namespace_import": namespace_import,
+                        "line": line,
+                    },
                 )
             )
 
-        # -----------------------------------------
-        # require(...)
-        # -----------------------------------------
+        # =========================================================
+        # CommonJS require(...)
+        # =========================================================
 
-        for match in self.REQUIRE_PATTERN.finditer(source):
+        for match in self.REQUIRE_PATTERN.finditer(
+            source,
+        ):
 
-            variable = match.group(1)
+            variable = match.group(1).strip()
+            module = match.group(2).strip()
 
-            module = match.group(2)
+            line = (
+                source[: match.start()].count("\n") + 1
+            )
 
             imports.append(
                 ParsedImport(
                     module=module,
-                    names=[variable],
-                    alias=variable,
-                    line=source[: match.start()].count("\n") + 1,
+                    alias=variable or None,
+                    is_relative=module.startswith("."),
+                    metadata={
+                        "language": "javascript",
+                        "import_type": "commonjs",
+                        "names": [variable] if variable else [],
+                        "variable": variable,
+                        "line": line,
+                    },
                 )
             )
 
-        # -----------------------------------------
+        # =========================================================
         # Dynamic import(...)
-        # -----------------------------------------
+        # =========================================================
 
         for match in self.DYNAMIC_IMPORT_PATTERN.finditer(
             source,
         ):
 
+            module = match.group(1).strip()
+
+            line = (
+                source[: match.start()].count("\n") + 1
+            )
+
             imports.append(
                 ParsedImport(
-                    module=match.group(1),
-                    names=[],
+                    module=module,
                     alias=None,
-                    line=source[: match.start()].count("\n") + 1,
+                    is_relative=module.startswith("."),
+                    metadata={
+                        "language": "javascript",
+                        "import_type": "dynamic",
+                        "names": [],
+                        "line": line,
+                    },
                 )
             )
 
         return imports
-        # =====================================================
-
     # Classes
     # =====================================================
 
@@ -724,6 +837,24 @@ class JavaScriptParser(BaseParser):
             for argument in argument_string.split(",")
             if argument.strip()
         ]
+
+
+    @staticmethod
+    def _is_typescript_import(
+        source: str,
+        position: int,
+    ) -> bool:
+        """
+        Best-effort detection of whether an import belongs
+        to TypeScript syntax.
+
+        The parser itself determines the final module language
+        from the file extension, so this metadata is only
+        informational.
+        """
+
+        return False
+
 
     # =====================================================
     # Express / REST APIs

@@ -4,12 +4,9 @@ import json
 import logging
 from typing import Any
 
-from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
-from langchain_groq import ChatGroq
-
 from src.ai.prompts.intent_prompt import INTENT_SYSTEM_PROMPT
 from src.core.config import settings
+from src.ai.providers.provider_factory import ProviderFactory
 
 from src.modules.chat.constants.chat_intents import ChatIntent
 from src.modules.chat.constants.chat_operations import ChatOperation
@@ -22,46 +19,52 @@ logger = logging.getLogger(__name__)
 
 class IntentDetector:
     """
-    Enterprise LLM Intent Detector.
+    Generic semantic intent detector.
 
     Responsibilities
     ----------------
-    - Understand the user's request.
-    - Detect intent and operation.
-    - Detect required knowledge sources.
-    - Extract entities and filters.
-    - Respect explicit document/repository scopes.
-    - Support spelling-normalized questions.
-    - Return a stable IntentResult.
-    - Never crash the complete chat pipeline because of
-      malformed LLM intent output.
+    1. Understand the user's request.
+    2. Determine the user's intent.
+    3. Determine the requested operation.
+    4. Determine which knowledge sources may be required.
+    5. Extract entities and filters.
+    6. Respect explicit application scopes.
+
+    This class does NOT:
+        - search documents
+        - search repositories
+        - query databases
+        - search the web
+        - access Google Drive
+        - inspect images
+        - generate the final answer
+
+    Those responsibilities belong to downstream knowledge
+    connectors and the AI response pipeline.
+
+    Important
+    ---------
+    The detector does not contain question-specific keyword rules.
+
+    The LLM receives the currently supported capabilities dynamically.
+    Therefore adding a new source/operation/intent does not require
+    modifying this class.
     """
 
-    def __init__(self) -> None:
-        self.llm = ChatGroq(
-            api_key=settings.ai.GROQ_API_KEY,
-            model=settings.ai.GROQ_MODEL,
-            temperature=0.0,
-        )
-
-        self.chain = ChatPromptTemplate.from_messages(
-            [
-                (
-                    "system",
-                    INTENT_SYSTEM_PROMPT,
-                ),
-                (
-                    "human",
-                    "{question}",
-                ),
-            ]
-        ) | self.llm | StrOutputParser()
+    def __init__(
+        self,
+        *,
+        provider: str | None = None,
+        model: str | None = None,
+    ) -> None:
+        self.provider = provider
+        self.model = model
 
     # ==========================================================
     # Public API
     # ==========================================================
 
-    def detect(
+    async def detect(
         self,
         question: str,
         *,
@@ -69,79 +72,99 @@ class IntentDetector:
         document_ids: list[int] | None = None,
         image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        database_connection_id: str | None = None,
     ) -> IntentResult:
         """
-        Detect the user's intent and required knowledge sources.
+        Classify the user's request.
 
-        Explicit application scopes are enforced after LLM
-        classification.
+        The classification is semantic and capability-driven.
 
-        Example:
-
-            "what is session managment?"
-
-        should be classified independently from the spelling
-        mistake. Query normalization/rewrite should ideally happen
-        before this method is called.
+        Explicit application scopes are authoritative and are
+        applied after LLM classification.
         """
 
         question = (question or "").strip()
 
         if not question:
-            logger.warning(
-                "Intent detection skipped: empty question."
-            )
             return self._unknown(
-                "Empty question."
+                "The user request is empty."
             )
-
-        logger.info(
-            "Intent detection started | question=%s",
-            question,
-        )
 
         capabilities = self._capabilities()
 
-        prompt = self._build_prompt(
+        classification_input = self._build_classification_input(
             question=question,
             context=context,
+            capabilities=capabilities,
             document_ids=document_ids,
             image_ids=image_ids,
             repository_id=repository_id,
+            database_connection_id=database_connection_id,
+        )
+
+        logger.info(
+            "Intent detection started."
         )
 
         try:
-            logger.debug(
-                "Intent detector capabilities | intents=%s | "
-                "operations=%s | sources=%s",
-                capabilities["intents"],
-                capabilities["operations"],
-                capabilities["sources"],
+            provider = ProviderFactory.get_provider(
+                self.provider or settings.ai.DEFAULT_PROVIDER,
             )
 
-            response = self.chain.invoke(
-                {
-                    "question": prompt,
-                    "intents": capabilities["intents"],
-                    "operations": capabilities["operations"],
-                    "sources": capabilities["sources"],
-                }
+            # Do not use str.format() here. INTENT_SYSTEM_PROMPT contains
+            # JSON examples with literal braces, which would be interpreted
+            # as format fields and can raise KeyError.
+            prompt = (
+                INTENT_SYSTEM_PROMPT
+                .replace(
+                    "{intents}",
+                    ", ".join(capabilities["intents"]),
+                )
+                .replace(
+                    "{operations}",
+                    ", ".join(capabilities["operations"]),
+                )
+                .replace(
+                    "{sources}",
+                    ", ".join(capabilities["sources"]),
+                )
+            )
+
+            response = await provider.generate(
+                messages=[
+                    {
+                        "role": "system",
+                        "content": prompt,
+                    },
+                    {
+                        "role": "user",
+                        "content": classification_input,
+                    },
+                ],
+                model=self.model or settings.ai.GROQ_MODEL,
+                temperature=0.0,
+                max_tokens=1024,
+            )
+
+            response = (
+                response
+                if isinstance(response, str)
+                else response.get("answer", "")
             )
 
             logger.debug(
-                "Intent detector raw response: %s",
+                "Intent detector response: %s",
                 response,
             )
 
-            result = self._parse_response(
-                response
-            )
+            result = self._parse_response(response)
 
-            result = self._apply_scope(
+            result = self._apply_explicit_scope(
                 result=result,
                 document_ids=document_ids,
                 image_ids=image_ids,
                 repository_id=repository_id,
+                database_connection_id=database_connection_id,
             )
 
             logger.info(
@@ -150,9 +173,12 @@ class IntentDetector:
                     "intent=%s | operation=%s | "
                     "sources=%s | confidence=%.3f"
                 ),
-                result.intent,
-                result.operation,
-                result.sources,
+                result.intent.value,
+                result.operation.value,
+                [
+                    source.value
+                    for source in result.sources
+                ],
                 result.confidence,
             )
 
@@ -160,209 +186,155 @@ class IntentDetector:
 
         except Exception as exc:
             logger.exception(
-                "Intent detection failed."
+                "Semantic intent detection failed."
             )
 
-            fallback = self._fallback_for_question(
+            return self._fallback(
                 question=question,
-                reason=(
-                    "Intent detection failed: "
-                    f"{exc}"
-                ),
-            )
-
-            return self._apply_scope(
-                result=fallback,
+                context=context,
                 document_ids=document_ids,
                 image_ids=image_ids,
                 repository_id=repository_id,
+                database_connection_id=database_connection_id,
+                error=exc,
             )
 
     # ==========================================================
-    # Capabilities
+    # Capability Discovery
     # ==========================================================
 
-    def _capabilities(
-        self,
-    ) -> dict[str, str]:
+    @staticmethod
+    def _capabilities() -> dict[str, list[str]]:
         """
-        Expose application capabilities to the LLM.
+        Build the capabilities dynamically from the enums.
 
-        The values come directly from the application enums,
-        so adding a new enum automatically exposes it here.
+        No question-specific knowledge exists here.
         """
 
         return {
-            "intents": self._enum_values(
-                ChatIntent
-            ),
-            "operations": self._enum_values(
-                ChatOperation
-            ),
-            "sources": self._source_capabilities(),
+            "intents": [
+                member.value
+                for member in ChatIntent
+            ],
+            "operations": [
+                member.value
+                for member in ChatOperation
+            ],
+            "sources": [
+                member.value
+                for member in KnowledgeSource
+                if member != KnowledgeSource.UNKNOWN
+            ],
         }
 
-    @staticmethod
-    def _enum_values(
-        enum_type: Any,
-    ) -> str:
-        return ", ".join(
-            str(member.value)
-            for member in enum_type
-            if getattr(
-                member,
-                "value",
-                None,
-            )
-            is not None
-        )
-
-    @staticmethod
-    def _source_capabilities() -> str:
-        return """
-file:
-User-provided files and uploaded enterprise documents.
-
-media:
-Images, screenshots and other visual content.
-
-archive:
-Archived application resources.
-
-repository:
-Source-code repositories and repository content.
-
-database:
-Structured business or application data.
-
-storage:
-External or connected storage systems.
-
-application:
-Connected enterprise applications.
-
-api:
-External API-provided information.
-
-web:
-Current external web information.
-
-local:
-Local resources outside managed application content.
-
-memory:
-Conversation history and previously available context.
-
-unknown:
-No suitable knowledge source.
-""".strip()
-
     # ==========================================================
-    # Prompt
+    # Classification Input
     # ==========================================================
 
     @staticmethod
-    def _build_prompt(
+    def _build_classification_input(
         *,
         question: str,
         context: str | None,
+        capabilities: dict[str, list[str]],
         document_ids: list[int] | None,
         image_ids: list[int] | None,
         repository_id: str | None,
+        database_connection_id: str | None,
     ) -> str:
-        sections: list[str] = []
+        """
+        Build a generic semantic classification request.
 
-        if context:
-            sections.append(
-                "Conversation context:\n"
-                + context.strip()
-            )
+        The detector does not interpret the question itself.
+        It only provides the LLM with the request, context,
+        available capabilities and explicit scopes.
+        """
 
-        if document_ids:
-            sections.append(
-                "Explicit document scope:\n"
-                + str(document_ids)
-            )
-        
-        if image_ids:
-            sections.append(
-                "Explicit image scope:\n"
-                + str(image_ids)
-            )
+        payload: dict[str, Any] = {
+            "request": question,
+            "context": context or "",
+            "available_capabilities": capabilities,
+            "explicit_scope": {
+                "document_ids": document_ids or [],
+                "image_ids": image_ids or [],
+                "repository_id": repository_id,
+                "database_connection_id": database_connection_id,
+            },
+        }
 
-        if repository_id:
-            sections.append(
-                "Explicit repository scope:\n"
-                + str(repository_id)
-            )
-
-        sections.append(
-            "Current request:\n"
-            + question
-        )
-
-        return "\n\n".join(
-            sections
+        return json.dumps(
+            payload,
+            ensure_ascii=False,
+            default=str,
         )
 
     # ==========================================================
     # Scope Enforcement
     # ==========================================================
 
-    def _apply_scope(
+    @staticmethod
+    def _apply_explicit_scope(
         *,
         result: IntentResult,
         document_ids: list[int] | None,
         image_ids: list[int] | None,
         repository_id: str | None,
+        database_connection_id: str | None,
     ) -> IntentResult:
         """
-        Apply application-controlled knowledge scopes.
+        Apply scopes selected by the application.
 
-        The LLM cannot remove an explicitly selected document
-        or repository scope.
+        Explicit UI/application state has higher authority than
+        semantic classification.
         """
-        
-        # --------------------------------------------------
-        # Explicit image selection
-        # --------------------------------------------------
-
-        if (
-            image_ids
-            and KnowledgeSource.MEDIA not in sources
-        ):
-            sources.append(
-                KnowledgeSource.MEDIA
-            )
-            
 
         sources = list(
             result.sources or []
         )
 
-        # --------------------------------------------------
-        # Explicit document selection
-        # --------------------------------------------------
+        if document_ids:
+            if KnowledgeSource.FILE not in sources:
+                sources.append(
+                    KnowledgeSource.FILE
+                )
 
-        if (
-            document_ids
-            and KnowledgeSource.FILE not in sources
-        ):
-            sources.append(
-                KnowledgeSource.FILE
-            )
+        if image_ids:
+            if KnowledgeSource.MEDIA not in sources:
+                sources.append(
+                    KnowledgeSource.MEDIA
+                )
 
-        # --------------------------------------------------
-        # Explicit repository selection
-        # --------------------------------------------------
+        if repository_id:
+            if KnowledgeSource.REPOSITORY not in sources:
+                sources.append(
+                    KnowledgeSource.REPOSITORY
+                )
 
-        if (
-            repository_id
-            and KnowledgeSource.REPOSITORY not in sources
-        ):
-            sources.append(
-                KnowledgeSource.REPOSITORY
-            )
+        if database_connection_id:
+            if KnowledgeSource.DATABASE not in sources:
+                sources.append(
+                    KnowledgeSource.DATABASE
+                )
+
+        metadata = dict(
+            result.metadata or {}
+        )
+
+        metadata.update(
+            {
+                "explicit_scope": {
+                    "document_ids": document_ids or [],
+                    "image_ids": image_ids or [],
+                    "repository_id": repository_id,
+                    "database_connection_id": database_connection_id,
+                },
+                "scope_applied": bool(
+                    document_ids
+                    or image_ids
+                    or repository_id
+                ),
+            }
+        )
 
         return IntentResult(
             intent=result.intent,
@@ -374,9 +346,7 @@ No suitable knowledge source.
             filters=dict(
                 result.filters or {}
             ),
-            metadata=dict(
-                result.metadata or {}
-            ),
+            metadata=metadata,
             confidence=result.confidence,
             reason=result.reason,
         )
@@ -389,17 +359,11 @@ No suitable knowledge source.
         self,
         response: str | None,
     ) -> IntentResult:
-        data = self._parse_json(
-            response
-        )
+        data = self._parse_json(response)
 
         if not data:
-            logger.warning(
+            raise ValueError(
                 "Intent detector returned invalid JSON."
-            )
-
-            return self._unknown(
-                "Invalid intent detector response."
             )
 
         return IntentResult(
@@ -444,70 +408,54 @@ No suitable knowledge source.
     def _parse_json(
         response: str | None,
     ) -> dict[str, Any] | None:
+        """
+        Accept normal JSON, fenced JSON or JSON embedded
+        in additional model text.
+        """
 
         if not response:
             return None
 
         text = response.strip()
 
-        # --------------------------------------------------
-        # Normal JSON
-        # --------------------------------------------------
+        # ------------------------------------------------------
+        # Direct JSON
+        # ------------------------------------------------------
 
         try:
-            value = json.loads(
-                text
-            )
+            value = json.loads(text)
 
-            if isinstance(
-                value,
-                dict,
-            ):
+            if isinstance(value, dict):
                 return value
 
         except json.JSONDecodeError:
             pass
 
-        # --------------------------------------------------
-        # Markdown JSON
-        # --------------------------------------------------
+        # ------------------------------------------------------
+        # Markdown fenced JSON
+        # ------------------------------------------------------
 
         if "```" in text:
-
             cleaned = (
                 text
-                .replace(
-                    "```json",
-                    "",
-                )
-                .replace(
-                    "```JSON",
-                    "",
-                )
-                .replace(
-                    "```",
-                    "",
-                )
+                .replace("```json", "")
+                .replace("```JSON", "")
+                .replace("```", "")
                 .strip()
             )
 
             try:
-                value = json.loads(
-                    cleaned
-                )
+                value = json.loads(cleaned)
 
-                if isinstance(
-                    value,
-                    dict,
-                ):
+                if isinstance(value, dict):
                     return value
 
             except json.JSONDecodeError:
                 pass
 
-        # --------------------------------------------------
-        # Try extracting JSON object from surrounding text
-        # --------------------------------------------------
+        # ------------------------------------------------------
+        # JSON embedded in text
+        # ------------------------------------------------------
 
         start = text.find("{")
         end = text.rfind("}")
@@ -521,14 +469,9 @@ No suitable knowledge source.
             ]
 
             try:
-                value = json.loads(
-                    candidate
-                )
+                value = json.loads(candidate)
 
-                if isinstance(
-                    value,
-                    dict,
-                ):
+                if isinstance(value, dict):
                     return value
 
             except json.JSONDecodeError:
@@ -537,7 +480,7 @@ No suitable knowledge source.
         return None
 
     # ==========================================================
-    # Enum
+    # Enum Conversion
     # ==========================================================
 
     @staticmethod
@@ -546,7 +489,6 @@ No suitable knowledge source.
         value: Any,
         default: Any,
     ) -> Any:
-
         if value is None:
             return default
 
@@ -564,26 +506,22 @@ No suitable knowledge source.
             return default
 
     # ==========================================================
-    # Sources
+    # Source Conversion
     # ==========================================================
 
     @staticmethod
     def _sources(
         value: Any,
     ) -> list[KnowledgeSource]:
-
         if not isinstance(
             value,
             list,
         ):
             return []
 
-        result: list[
-            KnowledgeSource
-        ] = []
+        result: list[KnowledgeSource] = []
 
         for item in value:
-
             source = IntentDetector._enum(
                 KnowledgeSource,
                 item,
@@ -591,13 +529,10 @@ No suitable knowledge source.
             )
 
             if (
-                source
-                != KnowledgeSource.UNKNOWN
+                source != KnowledgeSource.UNKNOWN
                 and source not in result
             ):
-                result.append(
-                    source
-                )
+                result.append(source)
 
         return result
 
@@ -609,7 +544,6 @@ No suitable knowledge source.
     def _strings(
         value: Any,
     ) -> list[str]:
-
         if not isinstance(
             value,
             list,
@@ -619,18 +553,13 @@ No suitable knowledge source.
         result: list[str] = []
 
         for item in value:
-
             if item is None:
                 continue
 
-            text = str(
-                item
-            ).strip()
+            text = str(item).strip()
 
             if text:
-                result.append(
-                    text
-                )
+                result.append(text)
 
         return result
 
@@ -638,11 +567,7 @@ No suitable knowledge source.
     def _dict(
         value: Any,
     ) -> dict[str, Any]:
-
-        if isinstance(
-            value,
-            dict,
-        ):
+        if isinstance(value, dict):
             return dict(value)
 
         return {}
@@ -651,11 +576,8 @@ No suitable knowledge source.
     def _confidence(
         value: Any,
     ) -> float:
-
         try:
-            confidence = float(
-                value
-            )
+            confidence = float(value)
 
         except (
             TypeError,
@@ -672,42 +594,96 @@ No suitable knowledge source.
         )
 
     # ==========================================================
-    # Fallback
+    # Generic Failure Fallback
     # ==========================================================
 
     @staticmethod
-    def _fallback_for_question(
+    def _fallback(
         *,
         question: str,
-        reason: str,
+        context: str | None,
+        document_ids: list[int] | None,
+        image_ids: list[int] | None,
+        repository_id: str | None,
+        database_connection_id: str | None,
+        error: Exception,
     ) -> IntentResult:
         """
-        Safe fallback when the LLM intent detector fails.
+        Safe fallback when the semantic classifier is unavailable.
 
-        Do not automatically select document retrieval.
-        Explicit document/repository scopes are applied later
-        by _apply_scope().
+        IMPORTANT:
+
+        This fallback intentionally does NOT attempt to guess the
+        source from keywords.
+
+        Guessing would make the system brittle and would reintroduce
+        the hardcoded behavior we are removing.
+
+        Explicit application scopes are still respected.
         """
 
+        sources: list[KnowledgeSource] = []
+
+        if document_ids:
+            sources.append(
+                KnowledgeSource.FILE
+            )
+
+        if image_ids:
+            sources.append(
+                KnowledgeSource.MEDIA
+            )
+
+        if repository_id:
+            sources.append(
+                KnowledgeSource.REPOSITORY
+            )
+
+        if database_connection_id:
+            sources.append(
+                KnowledgeSource.DATABASE
+            )
+
+        metadata = {
+            "fallback": True,
+            "fallback_strategy": "safe",
+            "classifier_error": type(error).__name__,
+            "classifier_available": False,
+        }
+
+        if context:
+            metadata["context_available"] = True
+
         return IntentResult(
-            intent=ChatIntent.UNKNOWN,
-            operation=ChatOperation.UNKNOWN,
-            sources=[],
+            intent=(
+                ChatIntent.KNOWLEDGE
+                if sources
+                else ChatIntent.CONVERSATION
+            ),
+            operation=(
+                ChatOperation.READ
+                if sources
+                else ChatOperation.UNKNOWN
+            ),
+            sources=sources,
             entities=[],
             filters={},
-            metadata={
-                "fallback": True,
-                "fallback_question": question,
-            },
+            metadata=metadata,
             confidence=0.0,
-            reason=reason,
+            reason=(
+                "Semantic intent classification was unavailable. "
+                "Only explicit application scopes were applied."
+            ),
         )
+
+    # ==========================================================
+    # Unknown
+    # ==========================================================
 
     @staticmethod
     def _unknown(
         reason: str,
     ) -> IntentResult:
-
         return IntentResult(
             intent=ChatIntent.UNKNOWN,
             operation=ChatOperation.UNKNOWN,

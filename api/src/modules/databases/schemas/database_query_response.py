@@ -2,28 +2,60 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class DatabaseQueryResponse(BaseModel):
     """
-    Database query response.
+    Provider-neutral response contract for database capabilities.
+
+    The model deliberately keeps database result data flexible because the
+    shape of a query is determined at runtime by the user's request and the
+    connected database schema.
     """
 
-    sql: str
+    model_config = ConfigDict(
+        extra="allow",
+    )
 
-    rows: list[dict[str, Any]]
+    sql: str = ""
 
-    total_rows: int
+    rows: list[dict[str, Any]] = Field(
+        default_factory=list,
+    )
 
-    execution_time: float
+    total_rows: int = 0
+
+    execution_time: float = 0.0
+
+    columns: list[str] = Field(
+        default_factory=list,
+    )
 
     summary: str | None = None
 
-    metrics: list[dict[str, Any]] = []
+    metrics: list[dict[str, Any]] = Field(
+        default_factory=list,
+    )
 
-    insights: list[str] = []
+    insights: list[str] = Field(
+        default_factory=list,
+    )
 
     visualization: dict[str, Any] | None = None
 
-    suggested_questions: list[str] = []
+    suggested_questions: list[str] = Field(
+        default_factory=list,
+    )
+
+    result: dict[str, Any] = Field(
+        default_factory=dict,
+    )
+
+    column_profiles: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+    )
+
+    metadata: dict[str, Any] = Field(
+        default_factory=dict,
+    )

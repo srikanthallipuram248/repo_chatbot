@@ -36,6 +36,10 @@ from src.modules.repositories.services.repository_service import (
     RepositoryService,
 )
 
+from src.modules.repositories.services.repository_search_service import (
+    RepositorySearchService,
+)
+
 from src.modules.web_search.schemas.web_search_request import (
     WebSearchRequest,
 )
@@ -157,6 +161,10 @@ class AIEngine:
             db=db,
         )
 
+        self.repository_search_service = RepositorySearchService(
+            db=db,
+        )
+
         self.document_repository = DocumentRepository(
             db,
         )
@@ -171,7 +179,7 @@ class AIEngine:
 
         self.knowledge_router = KnowledgeRouter(
             retrieval_service=self.retrieval_service,
-            repository_service=self.repository_service,
+            repository_service=self.repository_search_service,
             web_search_service=self.web_search_service,
             workspace_service=self.workspace_service,
         )
@@ -190,6 +198,7 @@ class AIEngine:
         document_ids: list[int] | None = None,
         image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        database_connection_id: str | None = None,
         web_search: bool = False,
     ) -> ChatResponse:
 
@@ -246,12 +255,13 @@ class AIEngine:
             # 2. Intent Detection
             # ==================================================
 
-            intent = intent_detector.detect(
+            intent = await intent_detector.detect(
                 question,
                 context=history_context,
                 document_ids=document_ids,
                 image_ids=image_ids,
                 repository_id=repository_id,
+                database_connection_id=database_connection_id,
             )
 
             logger.info(
@@ -278,6 +288,7 @@ class AIEngine:
                 document_ids=document_ids,
                 image_ids=image_ids,
                 repository_id=repository_id,
+                database_connection_id=database_connection_id,
                 web_search=web_search,
             )
 
@@ -326,6 +337,7 @@ class AIEngine:
                         conversation_id=conversation_id,
                         document_ids=document_ids,
                         repository_id=repository_id,
+                        database_connection_id=database_connection_id,
                         web_search=web_search,
                     )
 
@@ -545,6 +557,7 @@ class AIEngine:
         document_ids: list[int] | None = None,
         image_ids: list[int] | None = None,
         repository_id: str | None = None,
+        database_connection_id: str | None = None,
         web_search: bool = False,
     ):
         """
@@ -566,6 +579,7 @@ class AIEngine:
             document_ids=document_ids,
             image_ids=image_ids,
             repository_id=repository_id,
+            database_connection_id=database_connection_id,
             web_search=web_search,
         )
 

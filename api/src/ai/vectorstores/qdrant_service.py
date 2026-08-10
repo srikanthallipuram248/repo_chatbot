@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from typing import Any
+from threading import Lock
 
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
@@ -47,6 +48,7 @@ class QdrantService:
     """
 
     _client: QdrantClient | None = None
+    _client_lock = Lock()
 
     # =========================================================
     # Initialization
@@ -80,61 +82,86 @@ class QdrantService:
         cls,
     ) -> QdrantClient:
         """
-        Create one shared Qdrant client.
+        Return the single shared Qdrant client.
 
-        Development:
-            Uses local Qdrant storage.
+        Supports:
 
-        Production:
-            Can use QDRANT_URL when configured.
+        - Local embedded Qdrant
+        - Remote Qdrant server
+
+        The client creation is protected by a lock because
+        repository processing and chat retrieval can initialize
+        Qdrant concurrently.
         """
 
+        # Fast path:
+        # Client already exists.
         if cls._client is not None:
             return cls._client
 
-        qdrant_url = getattr(
-            settings.qdrant,
-            "QDRANT_URL",
-            None,
-        )
+        # Only one thread can create the local Qdrant client.
+        with cls._client_lock:
 
-        qdrant_api_key = getattr(
-            settings.qdrant,
-            "QDRANT_API_KEY",
-            None,
-        )
+            # Double-check after acquiring the lock.
+            #
+            # Another thread may have created the client
+            # while this thread was waiting.
+            if cls._client is not None:
+                return cls._client
 
-        if qdrant_url:
-            logger.info(
-                "Connecting to Qdrant server: %s",
-                qdrant_url,
+            qdrant_url = getattr(
+                settings.qdrant,
+                "QDRANT_URL",
+                None,
             )
 
-            cls._client = QdrantClient(
-                url=qdrant_url,
-                api_key=qdrant_api_key,
+            qdrant_api_key = getattr(
+                settings.qdrant,
+                "QDRANT_API_KEY",
+                None,
             )
 
-        else:
-            path = Path(
-                settings.qdrant.QDRANT_STORAGE_PATH
-            )
+            # =====================================================
+            # Qdrant Server
+            # =====================================================
 
-            path.mkdir(
-                parents=True,
-                exist_ok=True,
-            )
+            if qdrant_url:
 
-            logger.info(
-                "Using local Qdrant storage: %s",
-                path,
-            )
+                logger.info(
+                    "Connecting to Qdrant server: %s",
+                    qdrant_url,
+                )
 
-            cls._client = QdrantClient(
-                path=str(path),
-            )
+                cls._client = QdrantClient(
+                    url=qdrant_url,
+                    api_key=qdrant_api_key or None,
+                )
 
-        return cls._client
+            # =====================================================
+            # Local Embedded Qdrant
+            # =====================================================
+
+            else:
+
+                path = Path(
+                    settings.qdrant.QDRANT_STORAGE_PATH
+                )
+
+                path.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
+
+                logger.info(
+                    "Using local Qdrant storage: %s",
+                    path,
+                )
+
+                cls._client = QdrantClient(
+                    path=str(path),
+                )
+
+            return cls._client
 
     # =========================================================
     # Collection
@@ -143,6 +170,7 @@ class QdrantService:
     def _ensure_collection(
         self,
     ) -> None:
+
         collections = (
             self.client.get_collections()
         )
@@ -155,7 +183,18 @@ class QdrantService:
         if not exists:
             self._create_collection()
 
-        self._ensure_payload_indexes()
+        # Payload indexes are useful with Qdrant Server.
+        # Local embedded Qdrant does not use them.
+        qdrant_url = getattr(
+            settings.qdrant,
+            "QDRANT_URL",
+            None,
+        )
+
+        if qdrant_url:
+            self._ensure_payload_indexes()
+
+
 
     def _create_collection(
         self,
@@ -172,6 +211,8 @@ class QdrantService:
                 distance=Distance.COSINE,
             ),
         )
+
+        
 
     def _ensure_payload_indexes(
         self,
@@ -441,6 +482,129 @@ class QdrantService:
             self._result(point)
             for point in results
         ]
+
+
+
+    # =========================================================
+    # SCROLL / LOAD PAYLOADS
+    # =========================================================
+
+    def scroll(
+        self,
+        *,
+        filters: dict[str, Any] | None = None,
+        limit: int = 5000,
+    ) -> list[dict[str, Any]]:
+        """
+        Retrieve stored Qdrant payloads without semantic similarity.
+
+        Used by lexical/BM25 retrieval for knowledge sources such
+        as repositories.
+
+        Example:
+
+            filters={
+                "repository_id": repository_id,
+                "source_type": "repository",
+            }
+
+        Returns normalized retrieval documents containing the
+        original payload metadata and content.
+        """
+
+        if limit <= 0:
+            return []
+
+        query_filter = self._build_filter(
+            filters or {},
+        )
+
+        logger.info(
+            "Qdrant payload scroll started | "
+            "collection=%s | limit=%d | filters=%s",
+            self.collection_name,
+            limit,
+            filters,
+        )
+
+        results: list[dict[str, Any]] = []
+
+        offset = None
+
+        try:
+            while len(results) < limit:
+                batch_limit = min(
+                    256,
+                    limit - len(results),
+                )
+
+                points, next_offset = (
+                    self.client.scroll(
+                        collection_name=self.collection_name,
+                        scroll_filter=query_filter,
+                        limit=batch_limit,
+                        offset=offset,
+                        with_payload=True,
+                        with_vectors=False,
+                    )
+                )
+
+                if not points:
+                    break
+
+                for point in points:
+                    payload = dict(
+                        getattr(
+                            point,
+                            "payload",
+                            None,
+                        )
+                        or {},
+                    )
+
+                    point_id = getattr(
+                        point,
+                        "id",
+                        None,
+                    )
+
+                    result = {
+                        **payload,
+                        "chunk_id": str(
+                            payload.get(
+                                "chunk_id",
+                                point_id,
+                            )
+                        ),
+                    }
+
+                    results.append(result)
+
+                    if len(results) >= limit:
+                        break
+
+                if next_offset is None:
+                    break
+
+                offset = next_offset
+
+        except Exception:
+            logger.exception(
+                "Qdrant payload scroll failed | "
+                "collection=%s | filters=%s",
+                self.collection_name,
+                filters,
+            )
+            raise
+
+        logger.info(
+            "Qdrant payload scroll completed | "
+            "collection=%s | results=%d",
+            self.collection_name,
+            len(results),
+        )
+
+        return results
 
     # =========================================================
     # Compatible Search

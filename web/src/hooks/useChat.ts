@@ -195,6 +195,19 @@ export const useChat = () => {
   const [selectedRepositoryDashboard, setSelectedRepositoryDashboard] =
     useState<RepositoryDashboardResponse | null>(null);
 
+  /*
+   * Repository currently selected for follow-up chat questions.
+   *
+   * IMPORTANT:
+   * Do not derive this only from previous chat messages. A repository
+   * selected from the repository dashboard must remain the source of
+   * truth for the next question.
+   */
+  const [selectedRepositoryId, setSelectedRepositoryId] =
+    useState<string | null>(null);
+
+  const selectedRepositoryIdRef = useRef<string | null>(null);
+
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
 
   const [streamStatus, setStreamStatus] = useState<ChatStreamStatus | null>(
@@ -234,6 +247,43 @@ export const useChat = () => {
   const openRepositoryDashboard = useCallback(
     (dashboard: RepositoryDashboardResponse) => {
       setSelectedRepositoryDashboard(dashboard);
+
+      /*
+       * RepositoryDashboardResponse has changed across dashboard versions
+       * in this project, so accept the common repository-id locations.
+       * This keeps the chat flow resilient without changing the API contract.
+       */
+      const rawDashboard = dashboard as RepositoryDashboardResponse & {
+        repository_id?: string | number;
+        repositoryId?: string | number;
+        repository?: {
+          id?: string | number;
+          repository_id?: string | number;
+          repositoryId?: string | number;
+        };
+      };
+
+      const repositoryId =
+        rawDashboard.repository_id ??
+        rawDashboard.repositoryId ??
+        rawDashboard.repository?.id ??
+        rawDashboard.repository?.repository_id ??
+        rawDashboard.repository?.repositoryId ??
+        rawDashboard.id;
+
+      if (repositoryId !== undefined && repositoryId !== null) {
+        const normalizedId = String(repositoryId);
+
+        selectedRepositoryIdRef.current = normalizedId;
+        setSelectedRepositoryId(normalizedId);
+
+        if (import.meta.env.DEV) {
+          console.log(
+            "Repository selected for chat:",
+            normalizedId,
+          );
+        }
+      }
     },
     [],
   );
@@ -301,6 +351,14 @@ export const useChat = () => {
               await repositoryApi.getRepositoryDashboard(
                 repositoryId,
               );
+
+            /*
+             * The analyzed repository becomes the active repository for
+             * follow-up questions in this chat.
+             */
+            selectedRepositoryIdRef.current = repositoryId;
+            setSelectedRepositoryId(repositoryId);
+            setSelectedRepositoryDashboard(dashboard);
 
             updateAssistantMessage(
               messageId,
@@ -370,6 +428,10 @@ export const useChat = () => {
     activeSessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
 
+  useEffect(() => {
+    selectedRepositoryIdRef.current = selectedRepositoryId;
+  }, [selectedRepositoryId]);
+
   /* =======================================================
    LOAD SESSIONS
 ======================================================= */
@@ -416,6 +478,9 @@ export const useChat = () => {
     setMessages([]);
 
     setSelectedRepositoryDashboard(null);
+
+    selectedRepositoryIdRef.current = null;
+    setSelectedRepositoryId(null);
 
     setAttachments([]);
 
@@ -570,10 +635,33 @@ export const useChat = () => {
         setMessages(mappedMessages);
 
         /* -----------------------------------------
+          Restore selected repository for follow-up chat
+        ----------------------------------------- */
+
+        const latestRepositoryMessage = [...mappedMessages]
+          .reverse()
+          .find((message) => message.repository);
+
+        const restoredRepositoryId =
+          latestRepositoryMessage?.repository?.repositoryId ?? null;
+
+        selectedRepositoryIdRef.current = restoredRepositoryId;
+        setSelectedRepositoryId(restoredRepositoryId);
+
+        if (import.meta.env.DEV) {
+          console.log(
+            "Restored repository for chat:",
+            restoredRepositoryId,
+          );
+        }
+
+        /* -----------------------------------------
           Restore Repository Dashboard
         ----------------------------------------- */
 
-        setSelectedRepositoryDashboard(null);
+        setSelectedRepositoryDashboard(
+          latestRepositoryMessage?.repository?.dashboard ?? null,
+        );
 
         /* -----------------------------------------
           Resume Repository Polling
@@ -877,11 +965,38 @@ export const useChat = () => {
 
         sessionId = await ensureSession();
 
-        const activeRepository = [...messages]
-          .reverse()
-          .find(
-            (m) => m.repository,
-          )?.repository;
+        /*
+         * IMPORTANT:
+         * Use the explicitly selected repository first.
+         *
+         * The old implementation searched the React `messages` array.
+         * That is unreliable because state updates are asynchronous and
+         * because the repository can be selected from the dashboard rather
+         * than from the latest chat message.
+         */
+        const repositoryIdForChat =
+          selectedRepositoryIdRef.current ??
+          [...messages]
+            .reverse()
+            .find((m) => m.repository)
+            ?.repository?.repositoryId;
+
+        if (import.meta.env.DEV) {
+          console.log(
+            "========== CHAT REPOSITORY ==========",
+          );
+          console.log(
+            "Repository ID:",
+            repositoryIdForChat,
+          );
+          console.log(
+            "Question:",
+            question,
+          );
+          console.log(
+            "=====================================",
+          );
+        }
 
         if (wasNewChat) {
           const optimisticTitle = createOptimisticSessionTitle(question);
@@ -906,8 +1021,7 @@ export const useChat = () => {
           {
               conversation_id: sessionId,
 
-              repository_id:
-                  activeRepository?.repositoryId,
+              repository_id: repositoryIdForChat,
 
               message: question,
 
@@ -1025,6 +1139,18 @@ export const useChat = () => {
                 } catch {
                   dashboard = undefined;
                 }
+              }
+
+              if (metadata.repository_used && metadata.repository) {
+                const metadataRepositoryId = String(
+                  metadata.repository.id,
+                );
+
+                selectedRepositoryIdRef.current =
+                  metadataRepositoryId;
+                setSelectedRepositoryId(
+                  metadataRepositoryId,
+                );
               }
 
               updateAssistantMessage(assistantMessage.id, (message) => ({
@@ -1189,7 +1315,6 @@ export const useChat = () => {
     },
     [
       attachments,
-      messages,
       webSearchEnabled,
       dispatch,
       ensureSession,
@@ -1323,6 +1448,8 @@ export const useChat = () => {
     /* Repository */
 
     selectedRepositoryDashboard,
+
+    selectedRepositoryId,
 
     /* Loading */
 

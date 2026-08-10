@@ -5,6 +5,10 @@ from typing import Any
 
 
 class BaseConnector(ABC):
+    @property
+    def dialect(self) -> str:
+        return "sql"
+
     """
     Base interface for all database connectors.
 

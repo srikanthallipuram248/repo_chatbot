@@ -6,12 +6,8 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from src.modules.databases.connectors.base_connector import BaseConnector
-from src.modules.databases.connectors.postgres_connector import (
-    PostgresConnector,
-)
-from src.modules.databases.models.database_connection_model import (
-    DatabaseConnection,
-)
+from src.modules.databases.connectors.postgres_connector import PostgresConnector
+from src.modules.databases.models.database_connection_model import DatabaseConnection
 from src.modules.databases.repositories.database_connection_repository import (
     DatabaseConnectionRepository,
 )
@@ -19,21 +15,22 @@ from src.modules.databases.repositories.database_connection_repository import (
 
 class ConnectionService:
     """
-    Runtime connection manager.
+    Runtime database connection manager.
 
-    Responsible for:
+    The service owns connector lifecycle and caching. Database-specific
+    behavior is delegated to connector implementations.
 
-    - Active connector cache
-    - Creating connectors
-    - Loading saved connections
-    - Connection testing
+    A new database type is registered through `_connector_factories`;
+    the rest of the service remains unchanged.
     """
 
     def __init__(self) -> None:
-
         self._connections: dict[str, BaseConnector] = {}
-
         self._lock = Lock()
+
+        self._connector_factories = {
+            "postgresql": self._build_postgresql,
+        }
 
     # =====================================================
     # Create Runtime Connection
@@ -49,11 +46,13 @@ class ConnectionService:
         username: str,
         password: str,
     ) -> BaseConnector:
+        key = self._normalize_id(connection_id)
 
         with self._lock:
+            existing = self._connections.get(key)
 
-            if connection_id in self._connections:
-                return self._connections[connection_id]
+            if existing is not None:
+                return existing
 
             connector = self._build_connector(
                 database_type=database_type,
@@ -65,8 +64,7 @@ class ConnectionService:
             )
 
             connector.connect()
-
-            self._connections[connection_id] = connector
+            self._connections[key] = connector
 
             return connector
 
@@ -77,32 +75,35 @@ class ConnectionService:
     def load_connection(
         self,
         db: Session,
-        connection_id: UUID,
+        connection_id: UUID | str,
     ) -> BaseConnector:
+        key = self._normalize_id(connection_id)
 
-        key = str(connection_id)
+        with self._lock:
+            existing = self._connections.get(key)
 
-        if key in self._connections:
-            return self._connections[key]
+            if existing is not None:
+                return existing
 
-        repository = DatabaseConnectionRepository(db)
+            repository = DatabaseConnectionRepository(db)
 
-        connection = repository.get_by_id(connection_id)
-
-        if connection is None:
-            raise ValueError(
-                "Database connection not found."
+            connection = repository.get_by_id(
+                self._normalize_uuid(connection_id)
             )
 
-        connector = self._build_connector_from_model(
-            connection,
-        )
+            if connection is None:
+                raise ValueError(
+                    "Database connection not found."
+                )
 
-        connector.connect()
+            connector = self._build_connector_from_model(
+                connection
+            )
 
-        self._connections[key] = connector
+            connector.connect()
+            self._connections[key] = connector
 
-        return connector
+            return connector
 
     # =====================================================
     # Get Runtime Connection
@@ -112,12 +113,13 @@ class ConnectionService:
         self,
         connection_id: str,
     ) -> BaseConnector:
+        key = self._normalize_id(connection_id)
 
-        connector = self._connections.get(connection_id)
+        connector = self._connections.get(key)
 
         if connector is None:
             raise ValueError(
-                f"Connection '{connection_id}' not found."
+                f"Connection '{key}' not found."
             )
 
         return connector
@@ -130,15 +132,15 @@ class ConnectionService:
         self,
         connection_id: str,
     ) -> None:
+        key = self._normalize_id(connection_id)
 
         with self._lock:
-
             connector = self._connections.pop(
-                connection_id,
+                key,
                 None,
             )
 
-            if connector:
+            if connector is not None:
                 connector.disconnect()
 
     # =====================================================
@@ -149,8 +151,9 @@ class ConnectionService:
         self,
         connection_id: str,
     ) -> bool:
-
-        connector = self.get_connection(connection_id)
+        connector = self.get_connection(
+            connection_id
+        )
 
         return connector.test_connection()
 
@@ -158,11 +161,11 @@ class ConnectionService:
     # List Active Connections
     # =====================================================
 
-    def list_connections(
-        self,
-    ) -> list[str]:
-
-        return list(self._connections.keys())
+    def list_connections(self) -> list[str]:
+        with self._lock:
+            return list(
+                self._connections.keys()
+            )
 
     # =====================================================
     # Build Connector
@@ -177,56 +180,114 @@ class ConnectionService:
         username: str,
         password: str,
     ) -> BaseConnector:
+        kind = (
+            str(database_type or "")
+            .strip()
+            .lower()
+        )
 
-        database_type = database_type.lower()
-
-        if database_type == "postgresql":
-            return PostgresConnector(
-                host=host,
-                port=port,
-                database=database,
-                username=username,
-                password=password,
+        if not kind:
+            raise ValueError(
+                "database_type is required."
             )
 
-        # Future connectors
+        factory = self._connector_factories.get(
+            kind
+        )
 
-        # elif database_type == "mysql":
-        #     return MySQLConnector(...)
+        if factory is None:
+            raise NotImplementedError(
+                f"Database connector '{kind}' is not registered."
+            )
 
-        # elif database_type == "sqlserver":
-        #     return SQLServerConnector(...)
-
-        # elif database_type == "oracle":
-        #     return OracleConnector(...)
-
-        # elif database_type == "sqlite":
-        #     return SQLiteConnector(...)
-
-        # elif database_type == "mongodb":
-        #     return MongoDBConnector(...)
-
-        raise NotImplementedError(
-            f"{database_type} connector is not implemented."
+        return factory(
+            host=host,
+            port=port,
+            database=database,
+            username=username,
+            password=password,
         )
 
     # =====================================================
-    # Build Connector From Model
+    # Model Adapter
     # =====================================================
 
     def _build_connector_from_model(
         self,
         connection: DatabaseConnection,
     ) -> BaseConnector:
+        database_type = connection.database_type.value
 
         return self._build_connector(
-            database_type=connection.database_type.value,
+            database_type=database_type,
             host=connection.host,
             port=connection.port,
             database=connection.database_name,
             username=connection.username,
             password=connection.password,
         )
+
+    # =====================================================
+    # Connector Factories
+    # =====================================================
+
+    @staticmethod
+    def _build_postgresql(
+        *,
+        host: str,
+        port: int,
+        database: str,
+        username: str,
+        password: str,
+    ) -> BaseConnector:
+        return PostgresConnector(
+            host=host,
+            port=port,
+            database=database,
+            username=username,
+            password=password,
+        )
+
+    # =====================================================
+    # Helpers
+    # =====================================================
+
+    @staticmethod
+    def _normalize_id(
+        connection_id: UUID | str,
+    ) -> str:
+        value = str(
+            connection_id
+        ).strip()
+
+        if not value:
+            raise ValueError(
+                "connection_id is required."
+            )
+
+        return value
+
+    @staticmethod
+    def _normalize_uuid(
+        connection_id: UUID | str,
+    ) -> UUID:
+        if isinstance(
+            connection_id,
+            UUID,
+        ):
+            return connection_id
+
+        try:
+            return UUID(
+                str(connection_id)
+            )
+        except (
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise ValueError(
+                "connection_id must be a valid UUID."
+            ) from exc
 
 
 connection_service = ConnectionService()

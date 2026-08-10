@@ -265,23 +265,23 @@ class OCRSettings(BaseConfig):
 class QdrantSettings(BaseConfig):
     """Qdrant vector database configuration."""
 
-    # Local Embedded Qdrant
-    QDRANT_STORAGE_PATH: str = "storage/qdrant"
-
-    # Remote server (optional)
     QDRANT_HOST: str = "localhost"
     QDRANT_PORT: int = 6333
+
+    # QDRANT_URL: str = "http://localhost:6333"
+    # QDRANT_API_KEY: str = ""
+
+    QDRANT_STORAGE_PATH: str = "storage/qdrant"
 
     QDRANT_COLLECTION: str = "documents"
 
     EMBEDDING_MODEL: str = "BAAI/bge-m3"
+
     EMBEDDING_DIMENSION: int = 1024
+
     EMBEDDING_BATCH_SIZE: int = 8
+
     EMBEDDING_DEVICE: str = "cpu"
-
-    VECTOR_DISTANCE: str = "COSINE"
-
-    SEARCH_SCORE_THRESHOLD: float = 0.0
     
 # ==========================================================
 # Upload Settings

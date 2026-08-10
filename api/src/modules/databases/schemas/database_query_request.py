@@ -1,17 +1,24 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class DatabaseQueryRequest(BaseModel):
-    """
-    Natural language database query.
-    """
+    """Generic natural-language database query request."""
 
-    connection_id: str
+    connection_id: str = Field(
+        ...,
+        min_length=1,
+    )
 
-    question: str
+    question: str = Field(
+        ...,
+        min_length=1,
+        max_length=50000,
+    )
 
-    include_schema: bool = True
-
-    max_rows: int = 100
+    max_rows: int = Field(
+        default=100,
+        ge=1,
+        le=1000,
+    )

@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from src.core.config import settings
 from src.core.logging import get_logger
-
+from src.ai.vectorstores.qdrant_service import QdrantService
 # ==========================================================
 # Authentication & Users
 # ==========================================================
@@ -165,9 +165,6 @@ API_PREFIX = settings.app.API_PREFIX
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """
-    Application startup / shutdown lifecycle.
-    """
 
     logger.info("=" * 60)
     logger.info("Starting %s", settings.app.APP_NAME)
@@ -184,13 +181,21 @@ async def lifespan(app: FastAPI):
         settings.qdrant.QDRANT_COLLECTION,
     )
 
+    # ======================================================
+    # Initialize Qdrant ONCE during application startup
+    # ======================================================
+
+    logger.info("Initializing Qdrant...")
+
+    qdrant_service = QdrantService()
+
+    logger.info(
+        "Qdrant initialized successfully | healthy=%s",
+        qdrant_service.health_check(),
+    )
+
     logger.info("AI Engine        : Ready")
     logger.info("=" * 60)
-
-    # If NOT using Alembic uncomment below
-    #
-    # from src.core.database import Base, engine
-    # Base.metadata.create_all(bind=engine)
 
     yield
 

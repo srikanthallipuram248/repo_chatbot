@@ -56,6 +56,138 @@ class GoogleDriveService:
         )
 
     # ==========================================================
+    # Generic Capability Contract
+    # ==========================================================
+
+    def _resolve_account_id(
+        self,
+        *,
+        user_id: int | None = None,
+        account_id: int | None = None,
+    ) -> int:
+        """
+        Resolve the Drive account used by a generic request.
+
+        Explicit account_id has priority. Otherwise the active default
+        account belonging to user_id is resolved by the authentication
+        service.
+
+        Account selection is deliberately kept outside the router and
+        outside the HTTP implementation.
+        """
+
+        if account_id is not None:
+            return int(account_id)
+
+        if user_id is None:
+            raise ValueError(
+                "Google Drive requires either account_id or user_id."
+            )
+
+        account = self.auth_service.get_default_account(
+            user_id,
+        )
+
+        if account is None:
+            raise ValueError(
+                "No active default Google Drive account is connected."
+            )
+
+        return int(account.id)
+
+    def search(
+        self,
+        *,
+        query: str,
+        user_id: int | None = None,
+        account_id: int | None = None,
+        page_size: int = 100,
+    ) -> dict[str, Any]:
+        """
+        Generic search capability used by the knowledge router.
+        """
+
+        resolved_account_id = self._resolve_account_id(
+            user_id=user_id,
+            account_id=account_id,
+        )
+
+        return self.search_files(
+            account_id=resolved_account_id,
+            keyword=query,
+            page_size=page_size,
+        )
+
+    def list(
+        self,
+        *,
+        user_id: int | None = None,
+        account_id: int | None = None,
+        folder_id: str = "root",
+        page_size: int = 100,
+        page_token: str | None = None,
+    ) -> dict[str, Any]:
+        """
+        Generic list capability used by the knowledge router.
+        """
+
+        resolved_account_id = self._resolve_account_id(
+            user_id=user_id,
+            account_id=account_id,
+        )
+
+        return self.list_files(
+            account_id=resolved_account_id,
+            folder_id=folder_id,
+            page_size=page_size,
+            page_token=page_token,
+        )
+
+    def get(
+        self,
+        *,
+        file_id: str,
+        user_id: int | None = None,
+        account_id: int | None = None,
+    ) -> dict[str, Any]:
+        """
+        Generic metadata/read-reference capability.
+        """
+
+        resolved_account_id = self._resolve_account_id(
+            user_id=user_id,
+            account_id=account_id,
+        )
+
+        return self.get_file(
+            account_id=resolved_account_id,
+            file_id=file_id,
+        )
+
+    def read(
+        self,
+        *,
+        file_id: str,
+        user_id: int | None = None,
+        account_id: int | None = None,
+    ) -> tuple[bytes | None, dict[str, Any]]:
+        """
+        Generic binary/content retrieval capability.
+
+        Text extraction and indexing remain separate responsibilities.
+        """
+
+        resolved_account_id = self._resolve_account_id(
+            user_id=user_id,
+            account_id=account_id,
+        )
+
+        return self.get_file_bytes(
+            account_id=resolved_account_id,
+            file_id=file_id,
+        )
+
+    # ==========================================================
     # Lifecycle
     # ==========================================================
 

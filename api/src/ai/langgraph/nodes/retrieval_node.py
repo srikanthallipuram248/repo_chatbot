@@ -13,12 +13,13 @@ logger = get_logger(__name__)
 
 class RetrievalNode:
     """
-    Thin LangGraph adapter for enterprise retrieval.
+    Thin LangGraph adapter around RetrievalService.
 
-    Retrieval logic lives in RetrievalService.
-    This node only:
-        1. calls RetrievalService
-        2. converts the result into GraphState
+    RetrievalService owns retrieval and capability execution.
+    ContextBuilder owns conversion of structured evidence into
+    bounded LLM context.
+
+    This node contains no source-specific or question-specific logic.
     """
 
     def __init__(
@@ -27,19 +28,15 @@ class RetrievalNode:
         context_builder: ContextBuilder | None = None,
     ) -> None:
         self.retrieval_service = retrieval_service
-        self.context_builder = (
-            context_builder or ContextBuilder()
-        )
+        self.context_builder = context_builder or ContextBuilder()
 
     async def __call__(
         self,
         state: GraphState,
     ) -> GraphState:
-
-        question = (
-            str(state.get("question") or "")
-            .strip()
-        )
+        question = str(
+            state.get("question") or ""
+        ).strip()
 
         if not question:
             logger.warning(
@@ -48,10 +45,7 @@ class RetrievalNode:
             return state
 
         user_id = state.get("user_id")
-
-        conversation_id = state.get(
-            "conversation_id"
-        )
+        conversation_id = state.get("conversation_id")
 
         if user_id is None:
             raise ValueError(
@@ -71,57 +65,59 @@ class RetrievalNode:
                 intent=state.get("intent"),
                 user_id=user_id,
                 conversation_id=conversation_id,
-                document_ids=state.get(
-                    "document_ids"
-                ),
-                repository_id=state.get(
-                    "repository_id"
-                ),
+                document_ids=state.get("document_ids"),
+                repository_id=state.get("repository_id"),
             )
 
-            documents = getattr(
+            evidence = self._normalize_evidence(
+                getattr(result, "documents", None)
+            )
+
+            built = self.context_builder.build(
+                evidence,
+            )
+
+            elapsed = time.perf_counter() - started
+
+            retrieval_metadata = getattr(
                 result,
-                "documents",
-                [],
+                "metadata",
+                {},
             )
 
-            context = "\n\n".join(
-                result.context
-            )
-
-            sources = result.sources
-
-            elapsed = (
-                time.perf_counter() - started
-            )
-
-            metadata = dict(
+            metadata: dict[str, Any] = dict(
                 state.get("metadata") or {}
             )
 
             metadata.update(
                 {
-                    "retrieval_time": round(
-                        elapsed,
-                        3,
+                    "retrieval_time": round(elapsed, 3),
+                    "evidence_available": bool(
+                        built["context"].strip()
                     ),
-                    "documents_found": bool(
-                        result.context
-                    ),
-                    "retrieved_documents": len(
-                        result.context
-                    ),
+                    "retrieved_evidence": len(evidence),
                     "source_count": len(
-                        sources
+                        built["sources"]
                     ),
-                    "retrieval": result.metadata,
+                    "context_statistics": built[
+                        "statistics"
+                    ],
+                    "retrieval": (
+                        retrieval_metadata
+                        if isinstance(
+                            retrieval_metadata,
+                            dict,
+                        )
+                        else {}
+                    ),
                 }
             )
 
-            state["context"] = context
-            state["sources"] = sources
-            state["documents_found"] = bool(
-                result.context
+            state["context"] = built["context"]
+            state["sources"] = built["sources"]
+            state["evidence"] = evidence
+            state["evidence_available"] = bool(
+                built["context"].strip()
             )
             state["metadata"] = metadata
 
@@ -132,3 +128,58 @@ class RetrievalNode:
                 "Enterprise retrieval failed."
             )
             raise
+
+    @staticmethod
+    def _normalize_evidence(
+        documents: Any,
+    ) -> list[dict[str, Any]]:
+        """
+        Normalize structured retrieval evidence without assuming
+        a particular source, connector, or model type.
+        """
+
+        if not documents:
+            return []
+
+        if not isinstance(documents, (list, tuple)):
+            documents = [documents]
+
+        normalized: list[dict[str, Any]] = []
+
+        for item in documents:
+            if isinstance(item, dict):
+                normalized.append(item)
+                continue
+
+            model_dump = getattr(
+                item,
+                "model_dump",
+                None,
+            )
+
+            if callable(model_dump):
+                try:
+                    value = model_dump()
+                except Exception:
+                    value = None
+
+                if isinstance(value, dict):
+                    normalized.append(value)
+                    continue
+
+            to_dict = getattr(
+                item,
+                "to_dict",
+                None,
+            )
+
+            if callable(to_dict):
+                try:
+                    value = to_dict()
+                except Exception:
+                    value = None
+
+                if isinstance(value, dict):
+                    normalized.append(value)
+
+        return normalized

@@ -52,7 +52,9 @@ class RepositoryAIService:
 
         self.file_service = RepositoryFileService(db)
 
-        self.search_service = RepositorySearchService()
+        self.search_service = RepositorySearchService(
+            db,
+        )
 
     # ==========================================================
     # Explain File

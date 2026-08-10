@@ -34,6 +34,10 @@ class PostgresConnector(BaseConnector):
         self.engine: Engine | None = None
 
     @property
+    def dialect(self) -> str:
+        return "postgresql"
+
+    @property
     def connection_url(self) -> str:
         return (
             f"postgresql+psycopg2://"

@@ -9,29 +9,48 @@ from __future__ import annotations
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from src.modules.documents.models.document_chunk_model import DocumentChunk
+from src.modules.documents.models.document_chunk_model import (
+    DocumentChunk,
+)
 
 
 class DocumentChunkRepository:
-    """Persistence and retrieval layer for document chunks."""
+    """
+    Persistence and retrieval layer for document chunks.
+    """
 
-    def __init__(self, db: Session) -> None:
+    def __init__(
+        self,
+        db: Session,
+    ) -> None:
         self.db = db
 
     # =========================================================
     # CREATE
     # =========================================================
 
-    def create(self, chunk: DocumentChunk) -> DocumentChunk:
+    def create(
+        self,
+        chunk: DocumentChunk,
+    ) -> DocumentChunk:
+        """
+        Create a single document chunk.
+        """
+
         self.db.add(chunk)
         self.db.commit()
         self.db.refresh(chunk)
+
         return chunk
 
     def bulk_create(
         self,
         chunks: list[DocumentChunk],
     ) -> list[DocumentChunk]:
+        """
+        Create multiple document chunks.
+        """
+
         if not chunks:
             return []
 
@@ -48,18 +67,34 @@ class DocumentChunkRepository:
         self,
         document_id: int,
     ) -> list[DocumentChunk]:
+        """
+        Return all chunks belonging to a document.
+        """
+
         stmt = (
             select(DocumentChunk)
-            .where(DocumentChunk.document_id == document_id)
-            .order_by(DocumentChunk.chunk_index)
+            .where(
+                DocumentChunk.document_id == document_id,
+            )
+            .order_by(
+                DocumentChunk.chunk_index,
+            )
         )
 
-        return list(self.db.scalars(stmt).all())
+        return list(
+            self.db.scalars(
+                stmt
+            ).all()
+        )
 
     def get_by_id(
         self,
         chunk_id: int,
     ) -> DocumentChunk | None:
+        """
+        Return a chunk by ID.
+        """
+
         return self.db.get(
             DocumentChunk,
             chunk_id,
@@ -78,23 +113,49 @@ class DocumentChunkRepository:
         """
         Return document chunks for lexical/BM25 retrieval.
 
-        This search intentionally does not depend on Qdrant.
-        That allows exact terms such as product names,
-        identifiers, acronyms and technical keywords to be
-        found even when semantic vector similarity is weak.
+        This repository is responsible only for generic
+        document-chunk retrieval.
+
+        Repository-specific retrieval must be handled by
+        the repository/code search pipeline using CodeChunk,
+        because DocumentChunk has no repository_id.
         """
 
         if limit <= 0:
             return []
 
-        stmt = select(DocumentChunk)
+        stmt = select(
+            DocumentChunk,
+        )
+
+        # -----------------------------------------------------
+        # Document scope
+        # -----------------------------------------------------
 
         if document_ids:
-            stmt = stmt.where(
-                DocumentChunk.document_id.in_(
-                    [int(document_id) for document_id in document_ids]
+            normalized_document_ids: list[int] = []
+
+            for document_id in document_ids:
+                try:
+                    normalized_document_ids.append(
+                        int(document_id)
+                    )
+                except (
+                    TypeError,
+                    ValueError,
+                ):
+                    continue
+
+            if normalized_document_ids:
+                stmt = stmt.where(
+                    DocumentChunk.document_id.in_(
+                        normalized_document_ids
+                    )
                 )
-            )
+
+        # -----------------------------------------------------
+        # Ordering / limit
+        # -----------------------------------------------------
 
         stmt = (
             stmt
@@ -106,7 +167,9 @@ class DocumentChunkRepository:
         )
 
         return list(
-            self.db.scalars(stmt).all()
+            self.db.scalars(
+                stmt
+            ).all()
         )
 
     # =========================================================
@@ -117,11 +180,20 @@ class DocumentChunkRepository:
         self,
         document_id: int,
     ) -> int:
+        """
+        Count chunks belonging to a document.
+        """
+
         stmt = (
-            select(func.count())
-            .select_from(DocumentChunk)
+            select(
+                func.count()
+            )
+            .select_from(
+                DocumentChunk,
+            )
             .where(
-                DocumentChunk.document_id == document_id
+                DocumentChunk.document_id
+                == document_id,
             )
         )
 
@@ -135,9 +207,16 @@ class DocumentChunkRepository:
         self,
         document_id: int,
     ) -> None:
+        """
+        Delete all chunks belonging to a document.
+        """
+
         self.db.execute(
-            delete(DocumentChunk).where(
-                DocumentChunk.document_id == document_id
+            delete(
+                DocumentChunk,
+            ).where(
+                DocumentChunk.document_id
+                == document_id,
             )
         )
 

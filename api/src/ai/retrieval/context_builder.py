@@ -5,26 +5,26 @@ from typing import Any
 
 class ContextBuilder:
     """
-    Build bounded, source-aware context for the LLM.
+    Build bounded, source-independent context for the LLM.
 
     Input:
-        Ranked retrieval chunks.
+        Ranked evidence items.
 
     Output:
-        - Grounded context
-        - Source metadata
-        - Retrieval statistics
+        - bounded context
+        - normalized source metadata
+        - retrieval statistics
 
-    Designed for:
-        documents
-        repositories
-        Google Drive
-        databases
-        images
-        future knowledge sources
+    The builder does not know which connector produced the evidence.
+
+    Evidence may originate from any current or future capability.
     """
 
     DEFAULT_MAX_CONTEXT_CHARS = 30_000
+
+    # =========================================================
+    # Public API
+    # =========================================================
 
     def build(
         self,
@@ -34,6 +34,11 @@ class ContextBuilder:
     ) -> dict[str, Any]:
         """
         Build bounded LLM context from ranked evidence.
+
+        `documents` is retained as the parameter name for backward
+        compatibility with existing callers.
+
+        Internally these objects are treated as generic evidence.
         """
 
         if not documents:
@@ -54,35 +59,32 @@ class ContextBuilder:
         parts: list[str] = []
         sources: list[dict[str, Any]] = []
 
-        seen_chunks: set[str] = set()
+        seen_items: set[str] = set()
         current_size = 0
 
-        for document in ranked:
+        for evidence in ranked:
 
             if self._is_duplicate(
-                document,
-                seen_chunks,
+                evidence,
+                seen_items,
             ):
                 continue
 
             text = self._text(
-                document
+                evidence
             )
 
             if not text:
                 continue
 
             block = self._format_block(
-                document,
+                evidence,
                 text,
             )
 
             block_size = len(block)
 
-            if (
-                current_size + block_size
-                > max_chars
-            ):
+            if current_size + block_size > max_chars:
                 continue
 
             parts.append(block)
@@ -91,7 +93,7 @@ class ContextBuilder:
 
             sources.append(
                 self._source(
-                    document
+                    evidence
                 )
             )
 
@@ -99,7 +101,7 @@ class ContextBuilder:
             "context": "\n\n".join(parts),
             "sources": sources,
             "statistics": {
-                "chunks": len(parts),
+                "items": len(parts),
                 "sources": len(sources),
                 "characters": current_size,
                 "max_context_chars": max_chars,
@@ -112,26 +114,33 @@ class ContextBuilder:
 
     @staticmethod
     def _is_duplicate(
-        document: dict[str, Any],
-        seen_chunks: set[str],
+        evidence: dict[str, Any],
+        seen_items: set[str],
     ) -> bool:
         """
-        Remove duplicate chunks while preserving ranking.
+        Remove duplicate evidence while preserving ranking.
+
+        Prefer a stable evidence identifier when available.
+
+        If no identifier exists, the item is not automatically
+        considered a duplicate.
         """
 
-        chunk_id = document.get(
-            "chunk_id"
+        identifier = (
+            evidence.get("evidence_id")
+            or evidence.get("chunk_id")
+            or evidence.get("id")
         )
 
-        if chunk_id is None:
+        if identifier is None:
             return False
 
-        key = str(chunk_id)
+        key = str(identifier)
 
-        if key in seen_chunks:
+        if key in seen_items:
             return True
 
-        seen_chunks.add(key)
+        seen_items.add(key)
 
         return False
 
@@ -141,28 +150,28 @@ class ContextBuilder:
 
     @staticmethod
     def _text(
-        document: dict[str, Any],
+        evidence: dict[str, Any],
     ) -> str:
         """
         Resolve the actual evidence text.
 
-        `text` is preferred because it is the canonical
-        indexed chunk field.
+        Supports the existing `text` and `content` fields.
         """
 
-        text = (
-            document.get("text")
-            or document.get("content")
+        value = (
+            evidence.get("text")
+            or evidence.get("content")
+            or evidence.get("value")
             or ""
         )
 
         if not isinstance(
-            text,
+            value,
             str,
         ):
             return ""
 
-        return text.strip()
+        return value.strip()
 
     # =========================================================
     # Score
@@ -170,22 +179,27 @@ class ContextBuilder:
 
     @staticmethod
     def _score(
-        document: dict[str, Any],
+        evidence: dict[str, Any],
     ) -> float:
         """
-        Resolve ranking score.
+        Resolve the best available ranking score.
 
-        The reranker is the final ranking signal.
+        Supports existing retrieval scores while remaining
+        independent of the retrieval implementation.
         """
 
-        for field in (
+        scores = (
+            "score",
             "reranker_score",
             "hybrid_score",
             "vector_score",
             "bm25_normalized",
             "rrf_score",
-        ):
-            value = document.get(
+        )
+
+        for field in scores:
+
+            value = evidence.get(
                 field
             )
 
@@ -193,7 +207,9 @@ class ContextBuilder:
                 continue
 
             try:
-                return float(value)
+                return float(
+                    value
+                )
 
             except (
                 TypeError,
@@ -210,82 +226,285 @@ class ContextBuilder:
     @classmethod
     def _format_block(
         cls,
-        document: dict[str, Any],
+        evidence: dict[str, Any],
         text: str,
     ) -> str:
         """
-        Format one evidence block for the LLM.
+        Format one generic evidence item.
 
-        Metadata is kept compact so most of the context
-        budget remains available for actual document text.
+        No source-specific schema is required.
+
+        Known descriptive fields are included when available.
+        Additional metadata is preserved without requiring the
+        builder to understand its meaning.
         """
 
-        metadata = dict(
-            document.get(
-                "metadata"
-            )
-            or {}
+        metadata = cls._metadata(
+            evidence
         )
 
-        knowledge_type = (
-            document.get(
-                "knowledge_type"
-            )
-            or metadata.get(
-                "source_type"
-            )
-            or "document"
+        source = cls._source_identity(
+            evidence,
+            metadata,
         )
 
-        filename = (
-            document.get(
-                "filename"
-            )
-            or document.get(
-                "title"
-            )
-            or metadata.get(
-                "filename"
-            )
-            or "Unknown"
+        lines: list[str] = []
+
+        source_type = source.get(
+            "type"
         )
 
-        lines = [
-            f"Source Type: {knowledge_type}",
-            f"File: {filename}",
-        ]
-
-        fields = (
-            ("title", "Title"),
-            ("page_number", "Page"),
-            ("sheet_name", "Sheet"),
-            ("row_start", "Row Start"),
-            ("row_end", "Row End"),
-            ("file_path", "Path"),
-            ("line_start", "Line Start"),
-            ("line_end", "Line End"),
+        source_name = source.get(
+            "name"
         )
 
-        for field, label in fields:
+        source_id = source.get(
+            "id"
+        )
 
-            value = document.get(
-                field
+        if source_type:
+            lines.append(
+                f"Source Type: {source_type}"
             )
 
-            if value is None:
-                value = metadata.get(
-                    field
-                )
+        if source_name:
+            lines.append(
+                f"Source: {source_name}"
+            )
 
-            if value is not None:
-                lines.append(
-                    f"{label}: {value}"
-                )
+        if source_id:
+            lines.append(
+                f"Source ID: {source_id}"
+            )
+
+        # -----------------------------------------------------
+        # Generic descriptive metadata
+        # -----------------------------------------------------
+
+        display_metadata = cls._display_metadata(
+            evidence,
+            metadata,
+        )
+
+        for key, value in display_metadata.items():
+
+            lines.append(
+                f"{cls._display_name(key)}: {value}"
+            )
 
         lines.append("")
         lines.append(text)
 
-        return "\n".join(lines)
+        return "\n".join(
+            lines
+        )
+
+    # =========================================================
+    # Source Identity
+    # =========================================================
+
+    @classmethod
+    def _source_identity(
+        cls,
+        evidence: dict[str, Any],
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Resolve generic source identity.
+
+        Preferred structure:
+
+            source:
+                {
+                    type: "...",
+                    id: "...",
+                    name: "..."
+                }
+
+        Legacy fields are supported as fallbacks.
+        """
+
+        source = evidence.get(
+            "source"
+        )
+
+        if not isinstance(
+            source,
+            dict,
+        ):
+            source = metadata.get(
+                "source"
+            )
+
+        if not isinstance(
+            source,
+            dict,
+        ):
+            source = {}
+
+        source_type = (
+            source.get("type")
+            or evidence.get("knowledge_type")
+            or metadata.get("source_type")
+            or evidence.get("type")
+            or metadata.get("knowledge_type")
+        )
+
+        source_id = (
+            source.get("id")
+            or evidence.get("source_id")
+            or metadata.get("source_id")
+        )
+
+        source_name = (
+            source.get("name")
+            or evidence.get("name")
+            or evidence.get("title")
+            or evidence.get("filename")
+            or metadata.get("name")
+            or metadata.get("title")
+            or metadata.get("filename")
+        )
+
+        return {
+            "type": source_type,
+            "id": source_id,
+            "name": source_name,
+        }
+
+    # =========================================================
+    # Metadata
+    # =========================================================
+
+    @staticmethod
+    def _metadata(
+        evidence: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Resolve metadata without assuming its schema.
+        """
+
+        metadata = evidence.get(
+            "metadata"
+        )
+
+        if not isinstance(
+            metadata,
+            dict,
+        ):
+            return {}
+
+        return dict(
+            metadata
+        )
+
+    @classmethod
+    def _display_metadata(
+        cls,
+        evidence: dict[str, Any],
+        metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        """
+        Select useful descriptive metadata.
+
+        The builder does not require these fields; they are
+        displayed only when supplied by the producing service.
+        """
+
+        ignored = {
+            "source",
+            "source_type",
+            "source_id",
+            "knowledge_type",
+
+            # Internal retrieval information should not be
+            # injected into the model context.
+            "vector_score",
+            "bm25_score",
+            "bm25_normalized",
+            "hybrid_score",
+            "rrf_score",
+            "reranker_score",
+
+            # Internal identifiers.
+            "chunk_id",
+            "evidence_id",
+        }
+
+        result: dict[str, Any] = {}
+
+        # Evidence-level metadata.
+        for key, value in evidence.items():
+
+            if key in {
+                "text",
+                "content",
+                "value",
+                "source",
+                "metadata",
+                "score",
+                "vector_score",
+                "bm25_score",
+                "bm25_normalized",
+                "hybrid_score",
+                "rrf_score",
+                "reranker_score",
+                "chunk_id",
+                "evidence_id",
+                "id",
+            }:
+                continue
+
+            if value is None:
+                continue
+
+            if isinstance(
+                value,
+                (str, int, float, bool),
+            ):
+                result[key] = value
+
+        # Additional producer metadata.
+        for key, value in metadata.items():
+
+            if key in ignored:
+                continue
+
+            if key in result:
+                continue
+
+            if value is None:
+                continue
+
+            if isinstance(
+                value,
+                (str, int, float, bool),
+            ):
+                result[key] = value
+
+        return result
+
+    # =========================================================
+    # Display Name
+    # =========================================================
+
+    @staticmethod
+    def _display_name(
+        key: str,
+    ) -> str:
+        """
+        Convert metadata keys into readable labels.
+        """
+
+        return (
+            str(key)
+            .replace(
+                "_",
+                " ",
+            )
+            .strip()
+            .title()
+        )
 
     # =========================================================
     # Source Metadata
@@ -294,71 +513,46 @@ class ContextBuilder:
     @classmethod
     def _source(
         cls,
-        document: dict[str, Any],
+        evidence: dict[str, Any],
     ) -> dict[str, Any]:
+        """
+        Return generic source information for the frontend.
 
-        metadata = dict(
-            document.get(
-                "metadata"
-            )
-            or {}
+        Existing metadata is preserved so current UI components
+        can continue receiving useful information.
+        """
+
+        metadata = cls._metadata(
+            evidence
+        )
+
+        source = cls._source_identity(
+            evidence,
+            metadata,
         )
 
         return {
-            "document_id": document.get(
-                "document_id"
-            ),
-            "chunk_id": document.get(
-                "chunk_id"
-            ),
-            "chunk_index": document.get(
-                "chunk_index"
-            ),
-            "filename": (
-                document.get(
-                    "filename"
+            "source": source,
+
+            "id": (
+                evidence.get(
+                    "source_id"
                 )
-                or document.get(
-                    "title"
-                )
+                or source.get("id")
             ),
-            "title": document.get(
-                "title"
+
+            "name": (
+                source.get("name")
             ),
-            "knowledge_type": document.get(
-                "knowledge_type",
-                "document",
+
+            "type": (
+                source.get("type")
             ),
-            "page_number": document.get(
-                "page_number"
-            ),
-            "repository_id": document.get(
-                "repository_id"
-            ),
-            "drive_file_id": document.get(
-                "drive_file_id"
-            ),
-            "file_type": document.get(
-                "file_type"
-            ),
-            "extension": document.get(
-                "extension"
-            ),
+
             "score": cls._score(
-                document
+                evidence
             ),
-            "vector_score": document.get(
-                "vector_score"
-            ),
-            "bm25_score": document.get(
-                "bm25_score"
-            ),
-            "hybrid_score": document.get(
-                "hybrid_score"
-            ),
-            "reranker_score": document.get(
-                "reranker_score"
-            ),
+
             "metadata": metadata,
         }
 
@@ -372,7 +566,7 @@ class ContextBuilder:
             "context": "",
             "sources": [],
             "statistics": {
-                "chunks": 0,
+                "items": 0,
                 "sources": 0,
                 "characters": 0,
                 "max_context_chars": 0,

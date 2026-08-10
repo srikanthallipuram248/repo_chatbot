@@ -1,15 +1,19 @@
+from __future__ import annotations
+
 from typing import Literal
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-)
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class ChatRequest(BaseModel):
     """
-    Incoming chat request from the frontend.
+    Generic incoming chat request.
+
+    The request carries the user's message plus optional,
+    application-controlled resource scopes.
+
+    The message itself remains completely free-form. No
+    question-specific routing rules belong in this schema.
     """
 
     model_config = ConfigDict(
@@ -22,9 +26,6 @@ class ChatRequest(BaseModel):
         min_length=36,
         max_length=36,
         description="Conversation UUID.",
-        examples=[
-            "550e8400-e29b-41d4-a716-446655440000"
-        ],
     )
 
     message: str = Field(
@@ -32,41 +33,43 @@ class ChatRequest(BaseModel):
         min_length=1,
         max_length=50000,
         description="User message.",
-        examples=[
-            "Explain Retrieval-Augmented Generation."
-        ],
     )
 
     # ==========================================================
-    # Documents
+    # Optional knowledge scopes
     # ==========================================================
 
     document_ids: list[int] | None = Field(
         default=None,
-        description="Optional list of document IDs to search.",
-        examples=[[1, 5, 12]],
+        description=(
+            "Optional document IDs explicitly selected by "
+            "the application/user."
+        ),
     )
-
-    # ==========================================================
-    # Images
-    # ==========================================================
 
     image_ids: list[int] | None = Field(
         default=None,
-        description="Optional list of uploaded image IDs to analyze.",
-        examples=[[1, 2]],
+        description=(
+            "Optional image IDs explicitly selected by "
+            "the application/user."
+        ),
     )
-
-    # ==========================================================
-    # Repository
-    # ==========================================================
 
     repository_id: str | None = Field(
         default=None,
-        description="Repository UUID for repository-aware chat.",
-        examples=[
-            "0e2467e6-1b9a-4996-b961-acc3d72578e5",
-        ],
+        description=(
+            "Optional repository UUID explicitly selected "
+            "for repository-aware requests."
+        ),
+    )
+
+    database_connection_id: str | None = Field(
+        default=None,
+        min_length=1,
+        description=(
+            "Optional connected database identifier. "
+            "Required when a database capability is selected."
+        ),
     )
 
     # ==========================================================
@@ -76,13 +79,12 @@ class ChatRequest(BaseModel):
     web_search: bool = Field(
         default=False,
         description=(
-            "Enable web search when no document answer "
-            "is found."
+            "Enable web search for this request."
         ),
     )
 
     # ==========================================================
-    # Action
+    # Compatibility / UI action
     # ==========================================================
 
     action: Literal[
@@ -92,5 +94,5 @@ class ChatRequest(BaseModel):
         "enhance",
     ] = Field(
         default="ask",
-        description="Requested chat action.",
+        description="Optional UI/request action.",
     )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from src.modules.databases.schemas.database_query_response import (
     DatabaseQueryResponse,
 )
@@ -28,32 +30,40 @@ from src.modules.databases.utils.query_validator import (
 
 class DatabaseService:
     """
-    Enterprise Database AI Service.
+    Generic database capability.
 
-    Flow
+    The service coordinates the database pipeline but does not contain
+    question-specific SQL, table names, column names, database vendors,
+    or predefined user questions.
 
-        Question
-            │
-            ▼
-        Load Schema
-            │
-            ▼
-        Generate SQL
-            │
-            ▼
-        Validate SQL
-            │
-            ▼
-        Execute SQL
-            │
-            ▼
-        Generate Insights
-            │
-            ▼
-        Generate Visualization
-            │
-            ▼
-        Build Response
+    Flow:
+
+        user question
+            ↓
+        connection
+            ↓
+        schema
+            ↓
+        SQL generation
+            ↓
+        SQL validation
+            ↓
+        SQL execution
+            ↓
+        analysis / insights
+            ↓
+        visualization
+            ↓
+        normalized response
+
+    Database-specific behavior belongs to the injected services:
+        connection_service
+        schema_service
+        query_generator
+        query_validator
+        query_executor
+        insight_service
+        visualization_service
     """
 
     def query(
@@ -61,18 +71,40 @@ class DatabaseService:
         connection_id: str,
         question: str,
     ) -> DatabaseQueryResponse:
+        """
+        Answer an arbitrary natural-language database question.
 
-        # ==================================================
-        # Connection
-        # ==================================================
+        `connection_id` is an application-controlled resource identifier.
+        It must come from the application/request context and must not be
+        inferred or fabricated from natural language.
+        """
 
-        connector = connection_service.get_connection(
-            connection_id,
+        normalized_question = self._validate_question(
+            question
         )
 
-        # ==================================================
-        # Load Schema
-        # ==================================================
+        normalized_connection_id = (
+            self._validate_connection_id(
+                connection_id
+            )
+        )
+
+        # --------------------------------------------------
+        # Connection
+        # --------------------------------------------------
+
+        connector = connection_service.get_connection(
+            normalized_connection_id,
+        )
+
+        if connector is None:
+            raise ValueError(
+                "Database connection could not be resolved."
+            )
+
+        # --------------------------------------------------
+        # Schema
+        # --------------------------------------------------
 
         schema_context = (
             schema_service.build_schema_context(
@@ -80,87 +112,257 @@ class DatabaseService:
             )
         )
 
-        # ==================================================
-        # Generate SQL
-        # ==================================================
+        if not schema_context:
+            raise RuntimeError(
+                "Database schema could not be loaded."
+            )
+
+        # --------------------------------------------------
+        # Natural language -> SQL
+        # --------------------------------------------------
 
         generated = query_generator.generate_sql(
-            question=question,
+            question=normalized_question,
             schema=schema_context,
         )
 
-        sql = generated.get(
-            "sql",
-            "",
+        sql = self._extract_sql(
+            generated
         )
 
-        # ==================================================
-        # Validate SQL
-        # ==================================================
+        # --------------------------------------------------
+        # SQL validation
+        # --------------------------------------------------
 
         validated_sql = query_validator.validate(
             sql,
         )
 
-        # ==================================================
-        # Execute SQL
-        # ==================================================
+        validated_sql = self._validate_sql(
+            validated_sql
+        )
+
+        # --------------------------------------------------
+        # Execute
+        # --------------------------------------------------
 
         execution_result = query_executor.execute(
             connector,
             validated_sql,
         )
 
-        # ==================================================
-        # Generate Insights
-        # ==================================================
+        if not isinstance(
+            execution_result,
+            dict,
+        ):
+            raise RuntimeError(
+                "Database query executor returned an invalid response."
+            )
+
+        rows = execution_result.get(
+            "rows",
+            [],
+        )
+
+        if not isinstance(
+            rows,
+            list,
+        ):
+            rows = list(rows or [])
+
+        # --------------------------------------------------
+        # Analyze result
+        # --------------------------------------------------
 
         insight_result = insight_service.generate(
-            question=question,
+            question=normalized_question,
             sql=validated_sql,
-            rows=execution_result["rows"],
+            rows=rows,
         )
 
-        # ==================================================
-        # Generate Visualization
-        # ==================================================
-
-        visualization = (
-            visualization_service.generate(
-                question=question,
-                rows=execution_result["rows"],
+        if not isinstance(
+            insight_result,
+            dict,
+        ):
+            raise RuntimeError(
+                "Database insight service returned an invalid response."
             )
+
+        # --------------------------------------------------
+        # Visualization
+        # --------------------------------------------------
+
+        visualization = visualization_service.generate(
+            question=normalized_question,
+            rows=rows,
         )
 
-        # ==================================================
-        # Build Response
-        # ==================================================
+        # --------------------------------------------------
+        # Normalize final response
+        # --------------------------------------------------
 
         return DatabaseQueryResponse(
-            sql=execution_result["sql"],
+            sql=str(
+                execution_result.get(
+                    "sql",
+                    validated_sql,
+                )
+                or validated_sql
+            ),
 
-            rows=execution_result["rows"],
+            rows=rows,
 
-            total_rows=execution_result[
-                "row_count"
-            ],
+            total_rows=self._row_count(
+                execution_result,
+                rows,
+            ),
 
-            execution_time=execution_result[
-                "execution_time_ms"
-            ],
+            execution_time=execution_result.get(
+                "execution_time_ms",
+                0,
+            ),
 
-            summary=insight_result["summary"],
+            summary=str(
+                insight_result.get(
+                    "summary",
+                    "",
+                )
+                or ""
+            ),
 
-            metrics=insight_result["metrics"],
+            metrics=(
+                insight_result.get(
+                    "metrics",
+                    [],
+                )
+                or []
+            ),
 
-            insights=insight_result["insights"],
+            insights=(
+                insight_result.get(
+                    "insights",
+                    [],
+                )
+                or []
+            ),
 
             visualization=visualization,
 
-            suggested_questions=insight_result[
-                "suggested_questions"
-            ],
+            suggested_questions=(
+                insight_result.get(
+                    "suggested_questions",
+                    [],
+                )
+                or []
+            ),
         )
+
+    # ==========================================================
+    # Validation / normalization
+    # ==========================================================
+
+    @staticmethod
+    def _validate_question(
+        question: str,
+    ) -> str:
+        value = (
+            question
+            if isinstance(question, str)
+            else str(question or "")
+        ).strip()
+
+        if not value:
+            raise ValueError(
+                "Database question cannot be empty."
+            )
+
+        return value
+
+    @staticmethod
+    def _validate_connection_id(
+        connection_id: str,
+    ) -> str:
+        value = (
+            connection_id
+            if isinstance(connection_id, str)
+            else str(connection_id or "")
+        ).strip()
+
+        if not value:
+            raise ValueError(
+                "Database connection_id is required."
+            )
+
+        return value
+
+    @staticmethod
+    def _extract_sql(
+        generated: Any,
+    ) -> str:
+        if isinstance(
+            generated,
+            str,
+        ):
+            sql = generated.strip()
+
+        elif isinstance(
+            generated,
+            dict,
+        ):
+            sql = str(
+                generated.get(
+                    "sql",
+                    "",
+                )
+                or ""
+            ).strip()
+
+        else:
+            sql = ""
+
+        if not sql:
+            raise RuntimeError(
+                "SQL generation returned no SQL statement."
+            )
+
+        return sql
+
+    @staticmethod
+    def _validate_sql(
+        sql: Any,
+    ) -> str:
+        value = (
+            sql
+            if isinstance(sql, str)
+            else str(sql or "")
+        ).strip()
+
+        if not value:
+            raise RuntimeError(
+                "SQL validation returned an empty statement."
+            )
+
+        return value
+
+    @staticmethod
+    def _row_count(
+        execution_result: dict[str, Any],
+        rows: list[Any],
+    ) -> int:
+        value = execution_result.get(
+            "row_count"
+        )
+
+        if value is None:
+            return len(rows)
+
+        try:
+            return int(value)
+        except (
+            TypeError,
+            ValueError,
+        ):
+            return len(rows)
 
 
 database_service = DatabaseService()
