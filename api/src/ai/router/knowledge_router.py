@@ -71,7 +71,7 @@ class KnowledgeRouter:
         memory_service: Any = None,
         workspace_service: Any = None,
         capabilities: dict[KnowledgeSource, Any] | None = None,
-        default_file_search: bool = False,
+        default_file_search: bool = True,
         default_web_search: bool = False,
     ) -> None:
 
@@ -95,43 +95,20 @@ class KnowledgeRouter:
             KnowledgeSource,
             Any,
         ] = {
-            # ======================================================
-            # Knowledge Retrieval
-            # ======================================================
-
             # Uploaded documents
             KnowledgeSource.FILE: retrieval_service,
-
-            # Repository knowledge retrieval
-            #
-            # IMPORTANT:
-            # RepositoryService handles repository lifecycle:
-            # create/list/status/delete.
-            #
-            # RetrievalService handles repository CONTENT retrieval.
-            KnowledgeSource.REPOSITORY: repository_service,
-
-            # Database / SQL
-            KnowledgeSource.DATABASE: database_service,
-
-            # ======================================================
-            # Other Knowledge Sources
-            # ======================================================
-
             # Images / OCR / vision
             KnowledgeSource.MEDIA: ocr_service,
-
+            # Repository
+            KnowledgeSource.REPOSITORY: repository_service,
+            # Database / SQL
+            KnowledgeSource.DATABASE: database_service,
             # Google Drive
             KnowledgeSource.APPLICATION: google_drive_service,
-
             # Web
             KnowledgeSource.WEB: web_search_service,
-
             # Conversation memory
             KnowledgeSource.MEMORY: memory_service,
-
-            # Storage
-            KnowledgeSource.STORAGE: retrieval_service,
         }
 
         if capabilities:
@@ -356,14 +333,13 @@ class KnowledgeRouter:
             1. Structured intent sources
             2. Explicit document scope
             3. Explicit repository scope
-            4. Explicit database connection scope
-            5. Explicit Drive scope
+            4. Explicit Drive scope
             5. Explicit image scope
             6. Explicit web request
             7. Structured web requirement
-            9. Conversation memory
-            10. Configured default file retrieval
-            11. Configured default web retrieval
+            8. Conversation memory
+            9. Configured default file retrieval
+            10. Configured default web retrieval
 
         Multiple compatible sources are allowed.
 
@@ -387,33 +363,12 @@ class KnowledgeRouter:
                 )
             )
         )
-        
-        # ------------------------------------------------------
-        # Explicit repository scope
-        # ------------------------------------------------------
-
-        repository_id = context.get("repository_id")
-
-        if repository_id:
-            # Repository-scoped requests should not be polluted
-            # by unrelated uploaded-document retrieval.
-            intent_sources = set(sources)
-
-            if KnowledgeSource.REPOSITORY in intent_sources:
-                sources = [KnowledgeSource.REPOSITORY]
 
         # ------------------------------------------------------
         # Explicit scopes
         # ------------------------------------------------------
 
         document_ids = context.get("document_ids")
-
-        # Database access requires an application-controlled connection
-        # identifier. The router never derives one from natural language.
-        database_connection_id = (
-            context.get("database_connection_id")
-            or context.get("connection_id")
-        )
 
         repository_id = context.get("repository_id")
 
@@ -482,27 +437,6 @@ class KnowledgeRouter:
             )
 
         # ------------------------------------------------------
-        # Database
-        # ------------------------------------------------------
-
-        # A semantic DATABASE intent is not sufficient by itself.
-        # Execution requires an explicit application-controlled
-        # connection identifier.
-        if not database_connection_id:
-
-            sources = [
-                source
-                for source in sources
-                if source != KnowledgeSource.DATABASE
-            ]
-        elif KnowledgeSource.DATABASE in sources:
-
-            self._add_source(
-                sources,
-                KnowledgeSource.DATABASE,
-            )
-
-        # ------------------------------------------------------
         # Google Drive
         # ------------------------------------------------------
 
@@ -546,25 +480,8 @@ class KnowledgeRouter:
                 KnowledgeSource.WEB,
             )
 
-
         # ------------------------------------------------------
         # Automatic document retrieval
-        # ------------------------------------------------------
-        #
-        # Document retrieval must NOT be enabled globally for
-        # every question.
-        #
-        # It is enabled only when:
-        #
-        # 1. Explicit document_ids are supplied, OR
-        # 2. IntentDetector explicitly selects FILE, OR
-        # 3. auto_file_search is explicitly enabled.
-        #
-        # This prevents unrelated questions such as:
-        #
-        #     "show me the LLM integration code"
-        #
-        # from retrieving an uploaded resume/PDF.
         # ------------------------------------------------------
 
         auto_file_search = context.get(
@@ -576,6 +493,7 @@ class KnowledgeRouter:
             bool(auto_file_search)
             and self.services.get(KnowledgeSource.FILE) is not None
         ):
+
             self._add_source(
                 sources,
                 KnowledgeSource.FILE,
@@ -1030,17 +948,6 @@ class KnowledgeRouter:
             "account_id": context.get("account_id"),
             "workspace_id": context.get("workspace_id"),
             # --------------------------------------------------
-            # Database resource scope
-            # --------------------------------------------------
-            "database_connection_id": (
-                context.get("database_connection_id")
-                or context.get("connection_id")
-            ),
-            "connection_id": (
-                context.get("connection_id")
-                or context.get("database_connection_id")
-            ),
-            # --------------------------------------------------
             # Conversation
             # --------------------------------------------------
             "conversation_id": context.get("conversation_id"),
@@ -1057,7 +964,7 @@ class KnowledgeRouter:
             # --------------------------------------------------
             "auto_file_search": context.get(
                 "auto_file_search",
-                False,
+                True,
             ),
             # --------------------------------------------------
             # Web

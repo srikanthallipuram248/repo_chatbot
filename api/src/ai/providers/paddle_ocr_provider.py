@@ -140,6 +140,49 @@ class PaddleOCRProvider(BaseOCRProvider):
 
         return img
 
+    
+    
+    # =========================================================
+    # Validate image
+    # =========================================================
+    def _validate_image(
+        self,
+        image: np.ndarray,
+    ) -> tuple[bool, str]:
+        """
+        Validate whether an image contains enough visual information
+        to attempt OCR.
+
+        This is intentionally conservative:
+        it rejects invalid/empty images but does not decide what
+        the image means. Visual interpretation belongs to the vision layer.
+        """
+
+        if image.size == 0:
+            return False, "The uploaded image is empty."
+
+        height, width = image.shape[:2]
+
+        if height < 32 or width < 32:
+            return False, "The uploaded image is too small to read reliably."
+
+        gray = cv2.cvtColor(
+            image,
+            cv2.COLOR_BGR2GRAY,
+        )
+
+        # Completely uniform image.
+        if float(np.std(gray)) < 2.0:
+            return False, "No useful visual content was detected."
+
+        # Extremely dark/light images are usually blank or unusable.
+        mean_value = float(np.mean(gray))
+
+        if mean_value <= 3.0 or mean_value >= 252.0:
+            return False, "No useful visual content was detected."
+
+        return True, ""
+
     # ==========================================================
     # OCR
     # ==========================================================
@@ -163,8 +206,19 @@ class PaddleOCRProvider(BaseOCRProvider):
             image.dtype,
         )
 
-        try:
+        is_valid, validation_message = self._validate_image(image)
 
+        if not is_valid:
+            logger.warning(
+                "Image validation failed: %s",
+                validation_message,
+            )
+
+            return OCRResult.no_text(
+                validation_message,
+            )
+
+        try:
             result = self._get_model().predict(image)
 
         except Exception as ex:

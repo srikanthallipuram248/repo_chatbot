@@ -75,15 +75,33 @@ class OCRService:
         **_: Any,
     ) -> OCRResult:
         """
-        Execute an OCR capability request.
+        Generic OCR capability entry point.
 
-        The router can use this method without knowing
-        the internal OCR implementation.
+        Supports any image type accepted by the configured
+        OCR provider.
+
+        OCR only extracts visible text. Image interpretation
+        is handled by the vision/image-analysis layer.
         """
 
-        if not image_path:
+        if image_path is None:
             return OCRResult.failure(
-                message="Image path is required for OCR."
+                message="No image was provided for OCR.",
+            )
+
+        image_path = Path(image_path)
+
+        try:
+            self._validate(image_path)
+        except Exception as exc:
+            logger.warning(
+                "Image validation failed | file=%s | error=%s",
+                image_path,
+                exc,
+            )
+
+            return OCRResult.failure(
+                message=str(exc),
             )
 
         return self.extract_text(
@@ -128,11 +146,16 @@ class OCRService:
             self._validate(image_path)
 
             image = self._preprocessor.preprocess(
-                image_path
+                image_path,
             )
 
+            if image is None:
+                return OCRResult.no_text(
+                    "No useful image content was available for OCR.",
+                )
+
             result = self._provider.extract_text(
-                image
+                image,
             )
 
             if not result.success:
@@ -141,11 +164,22 @@ class OCRService:
                     image_path,
                     result.message,
                 )
+
                 return result
 
             result.text = self._postprocessor.clean(
-                result.text or ""
+                result.text or "",
             )
+
+            if not result.text.strip():
+                logger.info(
+                    "OCR completed but no readable text was found | file=%s",
+                    image_path.name,
+                )
+
+                return OCRResult.no_text(
+                    "No readable text was detected in the image.",
+                )
 
             result.lines = len(
                 result.text.splitlines()

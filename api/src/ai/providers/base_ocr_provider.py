@@ -11,16 +11,29 @@ from src.modules.ocr.models.ocr_result import OCRResult
 
 class BaseOCRProvider(ABC):
     """
-    Base interface for all OCR providers.
+    Generic interface for OCR providers.
 
-    Every OCR engine (PaddleOCR, EasyOCR, Tesseract, Azure OCR,
-    Google Vision, etc.) must implement this interface.
+    The provider must be capable of receiving any supported
+    user-uploaded image and returning structured OCR results.
+
+    OCR is responsible for text extraction only.
+
+    It must NOT make assumptions about the image purpose, such as:
+        - error screenshot
+        - chart
+        - document
+        - code
+        - UI screenshot
+        - diagram
+        - table
+
+    Those decisions belong to the image-understanding layer.
     """
 
     @property
     @abstractmethod
     def provider_name(self) -> str:
-        """Return the provider name."""
+        """Return the OCR provider name."""
         raise NotImplementedError
 
     @abstractmethod
@@ -30,12 +43,38 @@ class BaseOCRProvider(ABC):
         **kwargs: Any,
     ) -> OCRResult:
         """
-        Extract text from an image or document.
+        Extract readable text from a user-uploaded image.
+
+        Parameters
+        ----------
+        image:
+            Supported image path or numpy image.
+
+        kwargs:
+            Provider-specific options.
 
         Returns
         -------
         OCRResult
-            Structured OCR response.
+            Structured OCR result.
+
+        Notes
+        -----
+        Implementations must gracefully handle:
+            - blank images
+            - images without text
+            - low-quality images
+            - very small images
+            - rotated images
+            - screenshots
+            - scanned documents
+            - tables
+            - code screenshots
+            - error screenshots
+            - charts containing text
+            - diagrams containing text
+
+        Implementations must never fabricate text.
         """
         raise NotImplementedError
 
@@ -45,6 +84,47 @@ class BaseOCRProvider(ABC):
         file_path: str | Path,
     ) -> bool:
         """
-        Check whether the provider supports the given file.
+        Return whether this provider supports the supplied file.
+
+        The implementation should inspect the file extension
+        and/or format without assuming what the image contains.
         """
         raise NotImplementedError
+
+    def validate_input(
+        self,
+        image: str | Path | np.ndarray,
+    ) -> bool:
+        """
+        Generic input validation hook.
+
+        Providers may override this when they need
+        provider-specific validation.
+
+        This base implementation only checks that the
+        supplied input is of a supported type.
+        """
+
+        if isinstance(image, (str, Path)):
+            return bool(str(image).strip())
+
+        if isinstance(image, np.ndarray):
+            return image.size > 0
+
+        return False
+
+    def supports_numpy_input(self) -> bool:
+        """
+        Whether the provider accepts numpy image arrays.
+
+        Providers can override this if necessary.
+        """
+        return True
+
+    def supports_file_input(self) -> bool:
+        """
+        Whether the provider accepts image file paths.
+
+        Providers can override this if necessary.
+        """
+        return True

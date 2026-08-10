@@ -127,6 +127,8 @@ class AISettings(BaseConfig):
     GROQ_API_KEY: str = ""
 
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    
+    GROQ_VISION_MODEL: str = "qwen/qwen3.6-27b"
 
     OPENAI_API_KEY: str = ""
 

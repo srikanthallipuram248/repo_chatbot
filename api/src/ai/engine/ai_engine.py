@@ -51,6 +51,10 @@ from src.modules.workspace.services.workspace_service import (
     WorkspaceService,
 )
 
+from src.ai.services.image_understanding_service import (
+    ImageUnderstandingService
+)
+
 from src.ai.query.query_normalizer import (
     query_normalizer,
 )
@@ -177,10 +181,13 @@ class AIEngine:
         # Central knowledge router
         # ------------------------------------------------------
 
+        self.image_understanding_service = ImageUnderstandingService(db=db)
+
         self.knowledge_router = KnowledgeRouter(
             retrieval_service=self.retrieval_service,
             repository_service=self.repository_search_service,
             web_search_service=self.web_search_service,
+            ocr_service=self.image_understanding_service,
             workspace_service=self.workspace_service,
         )
 

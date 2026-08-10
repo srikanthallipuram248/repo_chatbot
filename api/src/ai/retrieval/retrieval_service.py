@@ -34,9 +34,11 @@ from sqlalchemy.orm import Session
 
 from src.ai.memory.memory_service import MemoryService
 from src.ai.tools.document_search_tool import DocumentSearchTool
+from src.ai.services.image_understanding_service import ImageUnderstandingService
 from src.core.logging import get_logger
 from src.modules.chat.constants.knowledge_sources import KnowledgeSource
 from src.modules.chat.schemas.intent_result import IntentResult
+from src.modules.documents.models.document_model import Document
 from src.modules.databases.services.database_service import (
     database_service,
 )
@@ -165,6 +167,17 @@ class RetrievalService:
         self.document_search = DocumentSearchTool(db)
 
         # --------------------------------------------------
+        # Image understanding
+        #
+        # Images are processed directly through OCR + vision.
+        # They must not be forced through text retrieval.
+        # --------------------------------------------------
+
+        self.image_understanding = ImageUnderstandingService(
+            db=db,
+        )
+
+        # --------------------------------------------------
         # Conversation memory
         # --------------------------------------------------
 
@@ -272,16 +285,49 @@ class RetrievalService:
             return result
 
         # --------------------------------------------------
+        # Normalize explicit document/image scopes
+        # --------------------------------------------------
+        # Uploaded images live in the documents table too, but they
+        # require direct OCR + vision processing rather than text RAG.
+        # Split mixed scopes once so the FILE handler never receives
+        # image document IDs.
+
+        normal_document_ids, detected_image_ids = (
+            self._split_document_ids(document_ids)
+        )
+
+        effective_image_ids = list(image_ids or [])
+        for image_id in detected_image_ids:
+            if image_id not in effective_image_ids:
+                effective_image_ids.append(image_id)
+
+        effective_document_ids = (
+            normal_document_ids
+            if document_ids is not None
+            else None
+        )
+
+        # When the caller explicitly selected only image documents,
+        # do not let automatic file search add the generic FILE source.
+        effective_auto_file_search = auto_file_search
+        if document_ids and not normal_document_ids:
+            effective_auto_file_search = False
+        elif image_ids and not document_ids:
+            # An explicit image scope should not silently trigger a
+            # repository-wide uploaded-document search.
+            effective_auto_file_search = False
+
+        # --------------------------------------------------
         # Resolve sources
         # --------------------------------------------------
 
         sources = self._resolve_sources(
             intent=intent,
-            document_ids=document_ids,
-            image_ids=image_ids,
+            document_ids=effective_document_ids,
+            image_ids=effective_image_ids,
             repository_id=repository_id,
             filters=filters,
-            auto_file_search=auto_file_search,
+            auto_file_search=effective_auto_file_search,
         )
 
         logger.info(
@@ -312,7 +358,7 @@ class RetrievalService:
         )
         logger.info(
             "Document IDs: %s",
-            document_ids,
+            effective_document_ids,
         )
         logger.info(
             "Repository ID: %s",
@@ -366,8 +412,8 @@ class RetrievalService:
                     intent=intent,
                     user_id=user_id,
                     conversation_id=conversation_id,
-                    document_ids=document_ids,
-                    image_ids=image_ids,
+                    document_ids=effective_document_ids,
+                    image_ids=effective_image_ids,
                     repository_id=repository_id,
                     filters=filters,
                 )
@@ -717,39 +763,214 @@ class RetrievalService:
         filters: dict[str, Any] | None = None,
     ) -> None:
         """
-        Retrieve indexed media/OCR evidence through the canonical
-        document-search capability.
+        Analyze uploaded images directly through OCR + vision.
 
-        Visual processing itself remains the responsibility of the
-        media/OCR pipeline; this service only retrieves indexed evidence.
+        Image processing is intentionally separate from document RAG.
+        This method does NOT call DocumentSearchTool.
+
+        Pipeline::
+
+            image/document id
+                -> documents.file_path
+                -> ImageUnderstandingService
+                -> OCR + vision provider
+                -> RetrievedContext
+                -> AI generation
         """
 
-        search_result = await self._execute_document_search(
-            question=question,
-            knowledge_type="media",
-            document_ids=image_ids or document_ids,
-            repository_id=repository_id,
-            filters=filters,
-            user_id=user_id,
+        requested_image_ids = list(
+            image_ids or []
         )
 
-        self._append_search_results(
-            result=result,
-            search_result=search_result,
+        # Be defensive when this handler is called directly with
+        # document_ids containing image records. Normally retrieve()
+        # already performs this split.
+        if document_ids:
+            _, detected_image_ids = (
+                self._split_document_ids(document_ids)
+            )
+
+            for image_id in detected_image_ids:
+                if image_id not in requested_image_ids:
+                    requested_image_ids.append(image_id)
+
+        if not requested_image_ids:
+            logger.info(
+                "MEDIA UNDERSTANDING SKIPPED | no image IDs"
+            )
+
+            result.update_metadata(
+                media={
+                    "used": False,
+                    "found": False,
+                    "count": 0,
+                    "reason": "image_ids_missing",
+                }
+            )
+
+            return
+
+        logger.info(
+            "MEDIA UNDERSTANDING START | "
+            "question=%s | image_ids=%s | user_id=%s",
+            question,
+            requested_image_ids,
+            user_id,
         )
 
-        documents = search_result.get("documents") or []
+        try:
+            image_result = await self.image_understanding.analyze(
+                image_ids=requested_image_ids,
+                question=question,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Image understanding failed | image_ids=%s",
+                requested_image_ids,
+            )
+
+            result.update_metadata(
+                media={
+                    "used": True,
+                    "found": False,
+                    "count": 0,
+                    "image_ids": requested_image_ids,
+                    "error": str(exc),
+                }
+            )
+
+            return
+
+        extracted_text = str(
+            getattr(
+                image_result,
+                "extracted_text",
+                "",
+            )
+            or ""
+        ).strip()
+
+        visual_analysis = str(
+            getattr(
+                image_result,
+                "visual_analysis",
+                "",
+            )
+            or ""
+        ).strip()
+
+        image_metadata = getattr(
+            image_result,
+            "metadata",
+            {},
+        )
+
+        if not isinstance(
+            image_metadata,
+            dict,
+        ):
+            image_metadata = {}
+
+        # Use the first selected image as the primary source metadata.
+        # The combined OCR/vision evidence may represent multiple images.
+        primary_image_id = requested_image_ids[0]
+        primary_filename = self._get_document_filename(
+            primary_image_id,
+        )
+
+        if extracted_text:
+            self._add_context(
+                result=result,
+                content=(
+                    "Image OCR text:\n"
+                    + extracted_text
+                ),
+                source={
+                    "type": "media",
+                    "document_id": primary_image_id,
+                    "filename": primary_filename,
+                    "knowledge_type": "media",
+                    "mime_type": "image",
+                },
+            )
+
+        if visual_analysis:
+            self._add_context(
+                result=result,
+                content=(
+                    "Image visual analysis:\n"
+                    + visual_analysis
+                ),
+                source={
+                    "type": "media",
+                    "document_id": primary_image_id,
+                    "filename": primary_filename,
+                    "knowledge_type": "media",
+                    "mime_type": "image",
+                },
+            )
+
+        has_content = bool(
+            extracted_text or visual_analysis
+        )
+
+        if not has_content:
+            message = str(
+                getattr(
+                    image_result,
+                    "message",
+                    "",
+                )
+                or "No useful information could be extracted from the image."
+            ).strip()
+
+            self._add_context(
+                result=result,
+                content=(
+                    "Image analysis result:\n"
+                    + message
+                ),
+                source={
+                    "type": "media",
+                    "document_id": primary_image_id,
+                    "filename": primary_filename,
+                    "knowledge_type": "media",
+                },
+            )
 
         result.update_metadata(
             media={
                 "used": True,
-                "found": bool(documents),
-                "count": len(documents),
-                "statistics": search_result.get(
-                    "statistics",
-                    {},
+                "found": has_content,
+                "count": len(requested_image_ids),
+                "image_ids": requested_image_ids,
+                "ocr_available": bool(extracted_text),
+                "vision_available": bool(visual_analysis),
+                "image_type": getattr(
+                    image_result,
+                    "image_type",
+                    "unknown",
                 ),
-            },
+                "ocr_confidence": getattr(
+                    image_result,
+                    "ocr_confidence",
+                    0.0,
+                ),
+                "vision_confidence": getattr(
+                    image_result,
+                    "vision_confidence",
+                    0.0,
+                ),
+                "analysis": image_metadata,
+            }
+        )
+
+        logger.info(
+            "MEDIA UNDERSTANDING COMPLETED | "
+            "image_ids=%s | ocr=%s | vision=%s",
+            requested_image_ids,
+            bool(extracted_text),
+            bool(visual_analysis),
         )
 
     # ==========================================================
@@ -841,21 +1062,47 @@ class RetrievalService:
         filters: dict[str, Any] | None = None,
     ) -> None:
 
+        # Image records must never enter text-document RAG.
+        normal_document_ids, detected_image_ids = (
+            self._split_document_ids(document_ids)
+        )
+
+        if detected_image_ids:
+            logger.info(
+                "DOCUMENT RETRIEVAL EXCLUDED IMAGE IDs | "
+                "image_ids=%s",
+                detected_image_ids,
+            )
+
+        if not normal_document_ids and document_ids:
+            result.update_metadata(
+                document={
+                    "used": False,
+                    "requested_ids": document_ids,
+                    "found": False,
+                    "count": 0,
+                    "reason": "image_documents_are_media",
+                }
+            )
+            return
+
         logger.info(
             "DOCUMENT RETRIEVAL START | "
             "question=%s | document_ids=%s | user_id=%s",
             question,
-            document_ids,
+            normal_document_ids if document_ids is not None else None,
             user_id,
         )
 
-        search_result = (
-            await self._execute_document_search(
-                question=question,
-                knowledge_type="document",
-                document_ids=document_ids,
-                user_id=user_id,
-            )
+        search_result = await self._execute_document_search(
+            question=question,
+            knowledge_type="document",
+            document_ids=(
+                normal_document_ids
+                if document_ids is not None
+                else None
+            ),
+            user_id=user_id,
         )
 
         self._append_search_results(
@@ -878,7 +1125,9 @@ class RetrievalService:
             document={
                 "used": True,
                 "requested_ids": (
-                    document_ids or []
+                    normal_document_ids
+                    if document_ids is not None
+                    else []
                 ),
                 "found": search_result.get(
                     "documents_found",
@@ -889,7 +1138,7 @@ class RetrievalService:
                     "statistics",
                     {},
                 ),
-            },
+            }
         )
 
         if not documents:
@@ -897,9 +1146,8 @@ class RetrievalService:
                 "DOCUMENT RETRIEVAL RETURNED ZERO DOCUMENTS | "
                 "question=%s | document_ids=%s",
                 question,
-                document_ids,
+                normal_document_ids if document_ids is not None else None,
             )
-
         else:
             logger.info(
                 "DOCUMENT RETRIEVAL SUCCESS | "
@@ -999,6 +1247,93 @@ class RetrievalService:
             "retrieved=%d | added=%d",
             len(documents),
             added,
+        )
+
+    # ==========================================================
+    # Image / Document Scope Helpers
+    # ==========================================================
+
+    def _split_document_ids(
+        self,
+        document_ids: list[int] | None,
+    ) -> tuple[list[int], list[int]]:
+        """
+        Split document IDs into normal documents and image documents.
+
+        The documents table is the source of truth for MIME type.
+        Image documents are routed to the media/vision pipeline and
+        normal documents are routed to text retrieval.
+        """
+
+        if not document_ids:
+            return [], []
+
+        normal_ids: list[int] = []
+        image_ids: list[int] = []
+
+        for document_id in document_ids:
+            try:
+                document = (
+                    self.db.query(Document)
+                    .filter(
+                        Document.id == int(document_id)
+                    )
+                    .first()
+                )
+            except Exception:
+                logger.exception(
+                    "Failed to inspect document type | id=%s",
+                    document_id,
+                )
+                normal_ids.append(document_id)
+                continue
+
+            if document is None:
+                logger.warning(
+                    "Document not found while resolving type | id=%s",
+                    document_id,
+                )
+                normal_ids.append(document_id)
+                continue
+
+            mime_type = (
+                document.mime_type or ""
+            ).strip().lower()
+
+            if mime_type.startswith("image/"):
+                image_ids.append(int(document_id))
+            else:
+                normal_ids.append(int(document_id))
+
+        return normal_ids, image_ids
+
+    def _get_document_filename(
+        self,
+        document_id: int,
+    ) -> str | None:
+        """Return the original filename for an uploaded document."""
+
+        try:
+            document = (
+                self.db.query(Document)
+                .filter(
+                    Document.id == int(document_id)
+                )
+                .first()
+            )
+        except Exception:
+            logger.exception(
+                "Failed to resolve document metadata | id=%s",
+                document_id,
+            )
+            return None
+
+        if document is None:
+            return None
+
+        return (
+            document.original_file_name
+            or document.title
         )
 
     # ==========================================================

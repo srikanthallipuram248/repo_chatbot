@@ -48,6 +48,7 @@ const createMessage = (
   role: ChatMessage["role"],
   content: string,
   status: ChatMessage["status"],
+  attachments?: ChatAttachment[],
 ): ChatMessage => ({
   id: createLocalMessageId(),
 
@@ -60,6 +61,13 @@ const createMessage = (
   createdAt: new Date().toISOString(),
 
   sources: [],
+
+  attachments:
+    attachments && attachments.length > 0
+      ? attachments.map((attachment) => ({
+          ...attachment,
+        }))
+      : undefined,
 });
 
 const createRepositoryMessage = (repository: {
@@ -112,6 +120,55 @@ const getErrorMessage = (error: unknown): string => {
   }
 
   return "Something went wrong while processing your request.";
+};
+
+const extractDocumentIdsFromMessages = (messages: ChatMessage[]): number[] => {
+  const ids = new Set<number>();
+
+  for (const message of messages) {
+    const metadata = message.message_metadata as
+      | Record<string, unknown>
+      | undefined;
+
+    const candidates: unknown[] = [metadata?.document_ids, metadata?.documents];
+
+    for (const candidate of candidates) {
+      if (Array.isArray(candidate)) {
+        for (const value of candidate) {
+          const id =
+            typeof value === "number"
+              ? value
+              : typeof value === "string" && /^\d+$/.test(value)
+                ? Number(value)
+                : typeof value === "object" &&
+                    value !== null &&
+                    "document_id" in value
+                  ? Number((value as { document_id?: unknown }).document_id)
+                  : NaN;
+
+          if (Number.isInteger(id) && id > 0) {
+            ids.add(id);
+          }
+        }
+      }
+    }
+
+    for (const source of message.sources ?? []) {
+      const value = source.document_id;
+      const id =
+        typeof value === "number"
+          ? value
+          : typeof value === "string" && /^\d+$/.test(value)
+            ? Number(value)
+            : NaN;
+
+      if (Number.isInteger(id) && id > 0) {
+        ids.add(id);
+      }
+    }
+  }
+
+  return Array.from(ids);
 };
 
 const createOptimisticSessionTitle = (question: string): string => {
@@ -203,12 +260,23 @@ export const useChat = () => {
    * selected from the repository dashboard must remain the source of
    * truth for the next question.
    */
-  const [selectedRepositoryId, setSelectedRepositoryId] =
-    useState<string | null>(null);
+  const [selectedRepositoryId, setSelectedRepositoryId] = useState<
+    string | null
+  >(null);
 
   const selectedRepositoryIdRef = useRef<string | null>(null);
 
   const [attachments, setAttachments] = useState<ChatAttachment[]>([]);
+
+  /*
+   * Active document scope for the current conversation.
+   *
+   * Attachments are UI state and are cleared after a successful send.
+   * Document scope must survive that cleanup so follow-up questions such
+   * as "What are the key findings?" continue to use the same document.
+   */
+  const [activeDocumentIds, setActiveDocumentIds] = useState<number[]>([]);
+  const activeDocumentIdsRef = useRef<number[]>([]);
 
   const [streamStatus, setStreamStatus] = useState<ChatStreamStatus | null>(
     null,
@@ -248,41 +316,27 @@ export const useChat = () => {
     (dashboard: RepositoryDashboardResponse) => {
       setSelectedRepositoryDashboard(dashboard);
 
-      /*
-       * RepositoryDashboardResponse has changed across dashboard versions
-       * in this project, so accept the common repository-id locations.
-       * This keeps the chat flow resilient without changing the API contract.
-       */
-      const rawDashboard = dashboard as RepositoryDashboardResponse & {
-        repository_id?: string | number;
-        repositoryId?: string | number;
-        repository?: {
-          id?: string | number;
-          repository_id?: string | number;
-          repositoryId?: string | number;
-        };
-      };
+      const repositoryId = dashboard.repository?.id;
 
-      const repositoryId =
-        rawDashboard.repository_id ??
-        rawDashboard.repositoryId ??
-        rawDashboard.repository?.id ??
-        rawDashboard.repository?.repository_id ??
-        rawDashboard.repository?.repositoryId ??
-        rawDashboard.id;
-
-      if (repositoryId !== undefined && repositoryId !== null) {
-        const normalizedId = String(repositoryId);
-
-        selectedRepositoryIdRef.current = normalizedId;
-        setSelectedRepositoryId(normalizedId);
-
+      if (!repositoryId) {
         if (import.meta.env.DEV) {
-          console.log(
-            "Repository selected for chat:",
-            normalizedId,
+          console.warn(
+            "Repository dashboard does not contain repository.id",
+            dashboard,
           );
         }
+
+        return;
+      }
+
+      selectedRepositoryIdRef.current = repositoryId;
+      setSelectedRepositoryId(repositoryId);
+
+      if (import.meta.env.DEV) {
+        console.log("========== REPOSITORY SELECTED ==========");
+        console.log("Repository ID:", repositoryId);
+        console.log("Repository:", dashboard.repository.name);
+        console.log("==========================================");
       }
     },
     [],
@@ -348,9 +402,7 @@ export const useChat = () => {
 
           if (repositoryStatus === "completed") {
             const dashboard =
-              await repositoryApi.getRepositoryDashboard(
-                repositoryId,
-              );
+              await repositoryApi.getRepositoryDashboard(repositoryId);
 
             /*
              * The analyzed repository becomes the active repository for
@@ -360,27 +412,23 @@ export const useChat = () => {
             setSelectedRepositoryId(repositoryId);
             setSelectedRepositoryDashboard(dashboard);
 
-            updateAssistantMessage(
-              messageId,
-              (message) => ({
-                ...message,
+            updateAssistantMessage(messageId, (message) => ({
+              ...message,
 
-                repository: message.repository
-                  ? {
-                      ...message.repository,
+              repository: message.repository
+                ? {
+                    ...message.repository,
 
-                      status: "completed",
+                    status: "completed",
 
-                      progress: 100,
+                    progress: 100,
 
-                      message:
-                        "Repository analyzed successfully.",
+                    message: "Repository analyzed successfully.",
 
-                      dashboard,
-                    }
-                  : undefined,
-              }),
-            );
+                    dashboard,
+                  }
+                : undefined,
+            }));
 
             // setSelectedRepositoryDashboard(
             //   dashboard,
@@ -388,9 +436,7 @@ export const useChat = () => {
 
             clearInterval(interval);
 
-            repositoryPollingRef.current.delete(
-              repositoryId,
-            );
+            repositoryPollingRef.current.delete(repositoryId);
 
             // Refresh conversation history so the
             // repository card comes from the backend
@@ -483,6 +529,9 @@ export const useChat = () => {
     setSelectedRepositoryId(null);
 
     setAttachments([]);
+
+    activeDocumentIdsRef.current = [];
+    setActiveDocumentIds([]);
 
     setStreamStatus(null);
 
@@ -589,42 +638,30 @@ export const useChat = () => {
 
               status: "completed",
 
-              createdAt:
-                message.created_at ??
-                new Date().toISOString(),
+              createdAt: message.created_at ?? new Date().toISOString(),
 
-              sources:
-                message.sources ?? [],
+              sources: message.sources ?? [],
 
-              response_type:
-                message.response_type,
+              response_type: message.response_type,
 
-              messageType: repository
-                ? "repository"
-                : "text",
+              messageType: repository ? "repository" : "text",
 
               repository,
 
               message_metadata: metadata,
 
-              summary:
-                message.summary,
+              summary: message.summary,
 
-              metrics:
-                message.metrics,
+              metrics: message.metrics,
 
-              insights:
-                message.insights,
+              insights: message.insights,
 
-              suggestedQuestions:
-                message.suggestedQuestions,
+              suggestedQuestions: message.suggestedQuestions,
 
-              visualization:
-                message.visualization,
+              visualization: message.visualization,
 
-              uiActions:
-                message.uiActions,
-          };
+              uiActions: message.uiActions,
+            };
           }),
         );
 
@@ -633,6 +670,16 @@ export const useChat = () => {
         }
 
         setMessages(mappedMessages);
+
+        /*
+         * Restore document scope from persisted message metadata/sources.
+         * This makes document follow-up questions work after reopening a chat.
+         */
+        const restoredDocumentIds =
+          extractDocumentIdsFromMessages(mappedMessages);
+
+        activeDocumentIdsRef.current = restoredDocumentIds;
+        setActiveDocumentIds(restoredDocumentIds);
 
         /* -----------------------------------------
           Restore selected repository for follow-up chat
@@ -649,10 +696,7 @@ export const useChat = () => {
         setSelectedRepositoryId(restoredRepositoryId);
 
         if (import.meta.env.DEV) {
-          console.log(
-            "Restored repository for chat:",
-            restoredRepositoryId,
-          );
+          console.log("Restored repository for chat:", restoredRepositoryId);
         }
 
         /* -----------------------------------------
@@ -670,15 +714,11 @@ export const useChat = () => {
         mappedMessages.forEach((message) => {
           if (
             message.repository &&
-            message.repository.status !==
-              "completed" &&
-            message.repository.status !==
-              "failed"
+            message.repository.status !== "completed" &&
+            message.repository.status !== "failed"
           ) {
             if (
-              !repositoryPollingRef.current.has(
-                message.repository.repositoryId,
-              )
+              !repositoryPollingRef.current.has(message.repository.repositoryId)
             ) {
               startRepositoryPolling(
                 message.repository.repositoryId,
@@ -688,11 +728,7 @@ export const useChat = () => {
           }
         });
 
-        console.log(
-          "Messages after mapping:",
-          mappedMessages,
-        );
-
+        console.log("Messages after mapping:", mappedMessages);
       } catch (requestError) {
         if (activeSessionIdRef.current === sessionId) {
           setError(getErrorMessage(requestError));
@@ -703,11 +739,7 @@ export const useChat = () => {
         }
       }
     },
-    [
-      isSending,
-      stop,
-      startRepositoryPolling,
-    ]
+    [isSending, stop, startRepositoryPolling],
   );
 
   /* ======================================================
@@ -774,9 +806,7 @@ export const useChat = () => {
 
         setMessages((current) => {
           const exists = current.some(
-            (m) =>
-              m.repository?.repositoryId ===
-              response.repositoryId,
+            (m) => m.repository?.repositoryId === response.repositoryId,
           );
 
           if (exists) {
@@ -792,7 +822,6 @@ export const useChat = () => {
       } catch (error) {
         setError(getErrorMessage(error));
       } finally {
-        
         setIsSending(false);
       }
     },
@@ -819,6 +848,32 @@ export const useChat = () => {
 
     try {
       const response = await documentApi.upload(file);
+
+      const uploadedDocumentId = Number(response.id);
+
+      if (!Number.isInteger(uploadedDocumentId) || uploadedDocumentId <= 0) {
+        throw new Error(
+          "Document upload succeeded but returned an invalid document ID.",
+        );
+      }
+
+      const nextDocumentIds = Array.from(
+        new Set([
+          ...activeDocumentIdsRef.current,
+          uploadedDocumentId,
+        ]),
+      );
+
+      activeDocumentIdsRef.current = nextDocumentIds;
+      setActiveDocumentIds(nextDocumentIds);
+
+      if (import.meta.env.DEV) {
+        console.log("Document scope activated:", nextDocumentIds);
+        console.log("========== DOCUMENT UPLOAD ==========");
+        console.log("Upload response:", response);
+        console.log("Document ID:", response.id);
+        console.log("====================================");
+      }
 
       setAttachments((currentAttachments) =>
         currentAttachments.map((item) =>
@@ -934,7 +989,22 @@ export const useChat = () => {
         return;
       }
 
-      const documentIds = getReadyDocumentIds(attachments);
+      const readyDocumentIds = getReadyDocumentIds(attachments);
+
+      if (readyDocumentIds.length > 0) {
+        const uniqueDocumentIds = Array.from(new Set(readyDocumentIds));
+
+        activeDocumentIdsRef.current = uniqueDocumentIds;
+        setActiveDocumentIds(uniqueDocumentIds);
+      }
+
+      const documentIds = Array.from(
+        new Set([...activeDocumentIdsRef.current, ...readyDocumentIds]),
+      );
+
+      if (import.meta.env.DEV) {
+        console.log("CHAT DOCUMENT SCOPE:", documentIds);
+      }
 
       setError(null);
 
@@ -946,7 +1016,16 @@ export const useChat = () => {
 
       let sessionId: string | null = null;
 
-      const userMessage = createMessage("user", question, "completed");
+      const userMessage = createMessage(
+        "user",
+        question,
+        "completed",
+        attachments.filter(
+          (attachment) =>
+            attachment.status === "ready" &&
+            typeof attachment.documentId === "number",
+        ),
+      );
 
       const assistantMessage: ChatMessage = {
         ...createMessage("assistant", "", "processing"),
@@ -976,26 +1055,15 @@ export const useChat = () => {
          */
         const repositoryIdForChat =
           selectedRepositoryIdRef.current ??
-          [...messages]
-            .reverse()
-            .find((m) => m.repository)
-            ?.repository?.repositoryId;
+          [...messages].reverse().find((m) => m.repository)?.repository
+            ?.repositoryId;
 
         if (import.meta.env.DEV) {
-          console.log(
-            "========== CHAT REPOSITORY ==========",
-          );
-          console.log(
-            "Repository ID:",
-            repositoryIdForChat,
-          );
-          console.log(
-            "Question:",
-            question,
-          );
-          console.log(
-            "=====================================",
-          );
+          console.log("========== CHAT REPOSITORY ==========");
+          console.log("Repository ID:", repositoryIdForChat);
+          console.log("Question:", question);
+          console.log("Document IDs:", documentIds);
+          console.log("=====================================");
         }
 
         if (wasNewChat) {
@@ -1019,11 +1087,11 @@ export const useChat = () => {
 
         await chatApi.streamMessage(
           {
-              conversation_id: sessionId,
+            conversation_id: sessionId,
 
-              repository_id: repositoryIdForChat,
+            repository_id: repositoryIdForChat,
 
-              message: question,
+            message: question,
 
             document_ids: documentIds.length > 0 ? documentIds : undefined,
 
@@ -1058,75 +1126,103 @@ export const useChat = () => {
 
             onSources: (sources: ChatSource[]) => {
               const normalizedSources = Array.isArray(sources)
-                ? sources
-                    .filter(Boolean)
-                    .map((source) => ({
-                      ...source,
-                      document_id:
-                        source.document_id !== undefined &&
-                        source.document_id !== null
-                          ? String(source.document_id)
-                          : undefined,
-                      chunk_id:
-                        source.chunk_id !== undefined &&
-                        source.chunk_id !== null
-                          ? String(source.chunk_id)
-                          : undefined,
-                      page:
-                        source.page !== undefined &&
-                        source.page !== null
-                          ? Number(source.page)
-                          : undefined,
-                      page_number:
-                        source.page_number !== undefined &&
-                        source.page_number !== null
-                          ? Number(source.page_number)
-                          : undefined,
-                      score:
-                        source.score !== undefined &&
-                        source.score !== null
-                          ? Number(source.score)
-                          : undefined,
-                    }))
+                ? sources.filter(Boolean).map((source) => ({
+                    ...source,
+
+                    document_id:
+                      source.document_id !== undefined &&
+                      source.document_id !== null
+                        ? String(source.document_id)
+                        : undefined,
+
+                    chunk_id:
+                      source.chunk_id !== undefined &&
+                      source.chunk_id !== null
+                        ? String(source.chunk_id)
+                        : undefined,
+
+                    page:
+                      source.page !== undefined &&
+                      source.page !== null
+                        ? Number(source.page)
+                        : undefined,
+
+                    page_number:
+                      source.page_number !== undefined &&
+                      source.page_number !== null
+                        ? Number(source.page_number)
+                        : undefined,
+
+                    score:
+                      source.score !== undefined &&
+                      source.score !== null
+                        ? Number(source.score)
+                        : undefined,
+                  }))
                 : [];
 
-              if (import.meta.env.DEV) {
-                console.log(
-                  "========== LIVE SOURCES ==========",
+              /*
+              * IMPORTANT:
+              * Keep document scope alive after the current
+              * message finishes streaming.
+              *
+              * This allows follow-up questions such as:
+              * "what are the key findings?"
+              * to continue using the same document.
+              */
+              const sourceDocumentIds = normalizedSources
+                .map((source) => Number(source.document_id))
+                .filter(
+                  (id): id is number =>
+                    Number.isInteger(id) && id > 0,
                 );
 
+              if (sourceDocumentIds.length > 0) {
+                const nextDocumentIds = Array.from(
+                  new Set([
+                    ...activeDocumentIdsRef.current,
+                    ...sourceDocumentIds,
+                  ]),
+                );
+
+                activeDocumentIdsRef.current = nextDocumentIds;
+                setActiveDocumentIds(nextDocumentIds);
+
+                if (import.meta.env.DEV) {
+                  console.log(
+                    "DOCUMENT SCOPE UPDATED FROM SOURCES:",
+                    nextDocumentIds,
+                  );
+                }
+              }
+
+              if (import.meta.env.DEV) {
+                console.log("========== LIVE SOURCES ==========");
                 console.log(
                   "Assistant message:",
                   assistantMessage.id,
                 );
-
                 console.log(
                   "Sources received:",
                   normalizedSources,
                 );
-
                 console.log(
                   "Source count:",
                   normalizedSources.length,
                 );
-
                 console.log(
-                  "===================================",
-                );
+                  "===================================");
               }
 
               updateAssistantMessage(
                 assistantMessage.id,
                 (message) => ({
                   ...message,
-
-                  // IMPORTANT:
-                  // Preserve the sources on the currently
-                  // streaming assistant message.
                   sources: normalizedSources,
                 }),
               );
             },
+
 
             onMetadata: async (metadata) => {
               let dashboard: RepositoryDashboardResponse | undefined;
@@ -1142,15 +1238,10 @@ export const useChat = () => {
               }
 
               if (metadata.repository_used && metadata.repository) {
-                const metadataRepositoryId = String(
-                  metadata.repository.id,
-                );
+                const metadataRepositoryId = String(metadata.repository.id);
 
-                selectedRepositoryIdRef.current =
-                  metadataRepositoryId;
-                setSelectedRepositoryId(
-                  metadataRepositoryId,
-                );
+                selectedRepositoryIdRef.current = metadataRepositoryId;
+                setSelectedRepositoryId(metadataRepositoryId);
               }
 
               updateAssistantMessage(assistantMessage.id, (message) => ({
@@ -1210,61 +1301,40 @@ export const useChat = () => {
             },
 
             onUI: (ui) => {
-              updateAssistantMessage(
-                assistantMessage.id,
-                (message) => ({
-                  ...message,
+              updateAssistantMessage(assistantMessage.id, (message) => ({
+                ...message,
 
-                  summary:
-                    ui.summary ??
-                    message.summary,
+                summary: ui.summary ?? message.summary,
 
-                  metrics:
-                    ui.metrics ??
-                    message.metrics,
+                metrics: ui.metrics ?? message.metrics,
 
-                  insights:
-                    ui.insights ??
-                    message.insights,
+                insights: ui.insights ?? message.insights,
 
-                  suggestedQuestions:
-                    ui.suggestedQuestions ??
-                    message.suggestedQuestions,
+                suggestedQuestions:
+                  ui.suggestedQuestions ?? message.suggestedQuestions,
 
-                  visualization:
-                    ui.visualization ??
-                    message.visualization,
+                visualization: ui.visualization ?? message.visualization,
 
-                  uiActions:
-                    ui.uiActions ??
-                    message.uiActions,
-                }),
-              );
+                uiActions: ui.uiActions ?? message.uiActions,
+              }));
             },
 
             onDone: () => {
               setStreamStatus(null);
 
-              updateAssistantMessage(
-                assistantMessage.id,
-                (message) => {
-                  // if (message.content.trim()) {
-                  //   void speak(message.content);
-                  // }
+              updateAssistantMessage(assistantMessage.id, (message) => {
+                // if (message.content.trim()) {
+                //   void speak(message.content);
+                // }
 
-                  return {
-                    ...message,
-                    status: "completed",
-                    response_type:
-                      message.response_type ??
-                      "default",
-                  };
-                },
-              );
+                return {
+                  ...message,
+                  status: "completed",
+                  response_type: message.response_type ?? "default",
+                };
+              });
 
-              void dispatch(loadAIUsage()).catch(
-                console.error,
-              );
+              void dispatch(loadAIUsage()).catch(console.error);
             },
 
             onError: (streamError: Error) => {
@@ -1444,6 +1514,8 @@ export const useChat = () => {
     /* Attachments */
 
     attachments,
+
+    activeDocumentIds,
 
     /* Repository */
 

@@ -63,6 +63,50 @@ class DocumentRepository:
 
         return self.db.scalar(stmt)
 
+    
+    
+    # ==========================================================
+    # Get Multiple Documents By IDs
+    # ==========================================================
+
+    def get_by_ids(
+        self,
+        document_ids: Sequence[int],
+    ) -> list[Document]:
+
+        if not document_ids:
+            return []
+
+        ids = list(
+            dict.fromkeys(
+                int(document_id)
+                for document_id in document_ids
+            )
+        )
+
+        stmt = (
+            select(Document)
+            .where(
+                Document.id.in_(ids)
+            )
+        )
+
+        documents = list(
+            self.db.scalars(stmt).all()
+        )
+
+        # Preserve the order supplied by the caller.
+        documents_by_id = {
+            document.id: document
+            for document in documents
+        }
+
+        return [
+            documents_by_id[document_id]
+            for document_id in ids
+            if document_id in documents_by_id
+        ]
+
     # ==========================================================
     # Get By File Hash
     # ==========================================================

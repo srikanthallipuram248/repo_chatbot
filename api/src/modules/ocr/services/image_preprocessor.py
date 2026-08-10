@@ -36,17 +36,13 @@ class ImagePreprocessor:
         image_path: str | Path,
     ) -> np.ndarray:
         """
-        Apply the complete OCR preprocessing pipeline.
+        Prepare an uploaded image for OCR.
 
-        Parameters
-        ----------
-        image_path:
-            Path to the image.
-
-        Returns
-        -------
-        numpy.ndarray
-            Processed OpenCV image.
+        Important:
+        This preprocessing is OCR-specific. It must preserve the
+        original image whenever possible because visual/image
+        understanding may need colors, layout, charts, diagrams,
+        UI elements, and spatial relationships.
         """
 
         logger.info(
@@ -56,6 +52,13 @@ class ImagePreprocessor:
 
         image = ImageUtils.load_image(image_path)
 
+        if image is None or image.size == 0:
+            raise ValueError(
+                "Unable to load a valid image."
+            )
+
+        # For generic image understanding, preserve the original
+        # image unless OCR preprocessing is explicitly enabled.
         if not settings.ocr.OCR_ENABLE_PREPROCESSING:
             logger.info(
                 "OCR preprocessing disabled. Returning original image."
@@ -63,12 +66,18 @@ class ImagePreprocessor:
             return image
 
         image = self._resize(image)
+
+        # Only perform OCR transformations after resizing.
+        # The original image should still be retained by the
+        # document/image processing layer for vision analysis.
         image = self._grayscale(image)
         image = self._denoise(image)
         image = self._threshold(image)
         image = self._sharpen(image)
 
-        logger.info("Image preprocessing completed.")
+        logger.info(
+            "OCR preprocessing completed."
+        )
 
         return image
 
@@ -159,3 +168,52 @@ class ImagePreprocessor:
             ddepth=-1,
             kernel=kernel,
         )
+    
+    
+    def load_original(
+        self,
+        image_path: str | Path,
+    ) -> np.ndarray:
+        """
+        Load the original image without OCR transformations.
+
+        This image must be used by the future vision/image-analysis
+        layer so that colors, layout, charts, diagrams, UI elements,
+        and spatial relationships are preserved.
+        """
+
+        logger.info(
+            "Loading original image: %s",
+            image_path,
+        )
+
+        image = ImageUtils.load_image(image_path)
+
+        if image is None or image.size == 0:
+            raise ValueError(
+                "Unable to load a valid image."
+            )
+
+        return image
+
+    
+    def prepare_for_ocr(
+        self,
+        image_path: str | Path,
+    ) -> np.ndarray:
+        """
+        Return an OCR-optimized version of the image.
+        """
+
+        image = self.load_original(image_path)
+
+        if not settings.ocr.OCR_ENABLE_PREPROCESSING:
+            return image
+
+        image = self._resize(image)
+        image = self._grayscale(image)
+        image = self._denoise(image)
+        image = self._threshold(image)
+        image = self._sharpen(image)
+
+        return image

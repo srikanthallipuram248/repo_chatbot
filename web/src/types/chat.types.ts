@@ -2,6 +2,9 @@ import type {
   RepositoryDashboardResponse,
 } from "@/api/repositoryApi";
 
+
+import type { ChatAttachment } from "./chatAttachment.types";
+
 /* =========================================================
    CHAT ROLES
 ========================================================= */
@@ -276,6 +279,10 @@ export interface ChatMessage {
 
   createdAt: string;
 
+  /* User Attachments */
+
+  attachments?: ChatAttachment[];
+
   /* Response */
 
   response_type?: AIResponseType;
@@ -300,9 +307,7 @@ export interface ChatMessage {
 
   message_metadata?: MessageMetadata;
 
-  /* =======================================================
-     AI UI
-  ======================================================= */
+  /* AI UI */
 
   summary?: string;
 

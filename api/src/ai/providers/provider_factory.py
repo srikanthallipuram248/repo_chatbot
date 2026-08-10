@@ -1,5 +1,5 @@
 """
-AI & OCR Provider Factory
+AI, OCR and Vision Provider Factory.
 """
 
 from __future__ import annotations
@@ -8,7 +8,9 @@ from typing import ClassVar
 
 from src.ai.providers.base_ocr_provider import BaseOCRProvider
 from src.ai.providers.base_provider import BaseProvider
+from src.ai.providers.base_vision_provider import BaseVisionProvider
 from src.ai.providers.groq_provider import GroqProvider
+from src.ai.providers.groq_vision_provider import GroqVisionProvider
 from src.ai.providers.paddle_ocr_provider import PaddleOCRProvider
 
 from src.core.config import settings
@@ -21,30 +23,28 @@ class ProviderFactory:
     """
     Factory responsible for creating and caching providers.
 
-    Supports
-    --------
-    - AI Providers
-    - OCR Providers
+    Supports:
+        - AI / LLM providers
+        - OCR providers
+        - Vision / image-understanding providers
 
-    Future
-    ------
-    - Embedding Providers
-    - Reranker Providers
+    Providers are cached by provider name so expensive clients/models
+    are not recreated for every chat request.
     """
 
     # ======================================================
     # AI Providers
     # ======================================================
 
-    _provider_classes: ClassVar[dict[str, type[BaseProvider]]] = {
+    _provider_classes: ClassVar[
+        dict[str, type[BaseProvider]]
+    ] = {
         "groq": GroqProvider,
-        # "openai": OpenAIProvider,
-        # "azure_openai": AzureOpenAIProvider,
-        # "gemini": GeminiProvider,
-        # "ollama": OllamaProvider,
     }
 
-    _providers: ClassVar[dict[str, BaseProvider]] = {}
+    _providers: ClassVar[
+        dict[str, BaseProvider]
+    ] = {}
 
     @classmethod
     def get_provider(
@@ -56,11 +56,11 @@ class ProviderFactory:
         """
 
         provider_name = (
-            provider or settings.ai.DEFAULT_PROVIDER
+            provider
+            or settings.ai.DEFAULT_PROVIDER
         ).strip().lower()
 
         if provider_name not in cls._provider_classes:
-
             logger.error(
                 "Unsupported AI provider requested: %s",
                 provider_name,
@@ -71,7 +71,6 @@ class ProviderFactory:
             )
 
         if provider_name not in cls._providers:
-
             logger.info(
                 "Initializing AI provider: %s",
                 provider_name,
@@ -85,7 +84,9 @@ class ProviderFactory:
                 provider_name
             ] = provider_class()
 
-        return cls._providers[provider_name]
+        return cls._providers[
+            provider_name
+        ]
 
     @classmethod
     def register_provider(
@@ -94,16 +95,23 @@ class ProviderFactory:
         provider: type[BaseProvider],
     ) -> None:
         """
-        Register a new AI provider.
+        Register an AI provider.
         """
 
+        provider_name = name.strip().lower()
+
+        if not provider_name:
+            raise ValueError(
+                "Provider name cannot be empty."
+            )
+
         cls._provider_classes[
-            name.lower()
+            provider_name
         ] = provider
 
         logger.info(
             "Registered AI provider: %s",
-            name,
+            provider_name,
         )
 
     @classmethod
@@ -140,11 +148,11 @@ class ProviderFactory:
         """
 
         provider_name = (
-            provider or settings.ocr.OCR_PROVIDER
+            provider
+            or settings.ocr.OCR_PROVIDER
         ).strip().lower()
 
         if provider_name not in cls._ocr_provider_classes:
-
             logger.error(
                 "Unsupported OCR provider requested: %s",
                 provider_name,
@@ -155,7 +163,6 @@ class ProviderFactory:
             )
 
         if provider_name not in cls._ocr_providers:
-
             logger.info(
                 "Initializing OCR provider: %s",
                 provider_name,
@@ -169,7 +176,9 @@ class ProviderFactory:
                 provider_name
             ] = provider_class()
 
-        return cls._ocr_providers[provider_name]
+        return cls._ocr_providers[
+            provider_name
+        ]
 
     @classmethod
     def register_ocr_provider(
@@ -178,16 +187,23 @@ class ProviderFactory:
         provider: type[BaseOCRProvider],
     ) -> None:
         """
-        Register a new OCR provider.
+        Register an OCR provider.
         """
 
+        provider_name = name.strip().lower()
+
+        if not provider_name:
+            raise ValueError(
+                "OCR provider name cannot be empty."
+            )
+
         cls._ocr_provider_classes[
-            name.lower()
+            provider_name
         ] = provider
 
         logger.info(
             "Registered OCR provider: %s",
-            name,
+            provider_name,
         )
 
     @classmethod
@@ -199,6 +215,101 @@ class ProviderFactory:
         """
 
         cls._ocr_providers.clear()
+
+    # ======================================================
+    # Vision Providers
+    # ======================================================
+
+    _vision_provider_classes: ClassVar[
+        dict[str, type[BaseVisionProvider]]
+    ] = {
+        "groq": GroqVisionProvider,
+    }
+
+    _vision_providers: ClassVar[
+        dict[str, BaseVisionProvider]
+    ] = {}
+
+    @classmethod
+    def get_vision_provider(
+        cls,
+        provider: str | None = None,
+    ) -> BaseVisionProvider:
+        """
+        Return a cached vision/image-understanding provider.
+
+        The provider is selected from the configured AI provider
+        unless an explicit provider name is supplied.
+        """
+
+        provider_name = (
+            provider
+            or settings.ai.DEFAULT_PROVIDER
+        ).strip().lower()
+
+        if provider_name not in cls._vision_provider_classes:
+            logger.error(
+                "Unsupported vision provider requested: %s",
+                provider_name,
+            )
+
+            raise ValueError(
+                f"Unsupported vision provider: {provider_name}"
+            )
+
+        if provider_name not in cls._vision_providers:
+            logger.info(
+                "Initializing vision provider: %s",
+                provider_name,
+            )
+
+            provider_class = cls._vision_provider_classes[
+                provider_name
+            ]
+
+            cls._vision_providers[
+                provider_name
+            ] = provider_class()
+
+        return cls._vision_providers[
+            provider_name
+        ]
+
+    @classmethod
+    def register_vision_provider(
+        cls,
+        name: str,
+        provider: type[BaseVisionProvider],
+    ) -> None:
+        """
+        Register a vision provider.
+        """
+
+        provider_name = name.strip().lower()
+
+        if not provider_name:
+            raise ValueError(
+                "Vision provider name cannot be empty."
+            )
+
+        cls._vision_provider_classes[
+            provider_name
+        ] = provider
+
+        logger.info(
+            "Registered vision provider: %s",
+            provider_name,
+        )
+
+    @classmethod
+    def clear_vision_provider_cache(
+        cls,
+    ) -> None:
+        """
+        Clear cached vision providers.
+        """
+
+        cls._vision_providers.clear()
 
     # ======================================================
     # Utilities
@@ -214,7 +325,8 @@ class ProviderFactory:
 
         cls._providers.clear()
         cls._ocr_providers.clear()
+        cls._vision_providers.clear()
 
         logger.info(
-            "All provider caches cleared.",
+            "All provider caches cleared."
         )
