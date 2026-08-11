@@ -14,15 +14,19 @@ class TypeScriptParser(JavaScriptParser):
     """
     Generic TypeScript parser.
 
-    Reuses the JavaScript parser since most syntax
-    is compatible.
+    Reuses JavaScriptParser because most TypeScript syntax
+    is compatible with JavaScript.
 
     Supports:
         - TypeScript (.ts)
-        - React (.tsx)
+        - React TypeScript (.tsx)
         - Express
         - NestJS
         - Next.js
+
+    The parser produces the same language-independent
+    ParsedModule representation used by the repository
+    analysis pipeline.
     """
 
     def parse(
@@ -30,17 +34,22 @@ class TypeScriptParser(JavaScriptParser):
         file_path: Path,
     ) -> ParsedModule:
 
-        module = super().parse(file_path)
+        module = super().parse(
+            file_path,
+        )
 
-        if file_path.suffix.lower() == ".tsx":
-            module.language = "TypeScript React"
+        suffix = file_path.suffix.lower()
+
+        if suffix == ".tsx":
+            module.language = "typescript-react"
         else:
-            module.language = "TypeScript"
+            module.language = "typescript"
 
         module.metadata.update(
             {
                 "parser": "TypeScriptParser",
-                "extension": file_path.suffix.lower(),
+                "extension": suffix,
+                "language": module.language,
             }
         )
 

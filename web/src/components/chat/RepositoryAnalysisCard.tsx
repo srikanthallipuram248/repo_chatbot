@@ -1,10 +1,12 @@
+import { useMemo } from "react";
+
 import {
   Avatar,
   Box,
-  Button,
   Card,
   CardContent,
   Chip,
+  CircularProgress,
   Divider,
   Grid,
   LinearProgress,
@@ -20,13 +22,12 @@ import CloudUploadRoundedIcon from "@mui/icons-material/CloudUploadRounded";
 import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
 import ErrorRoundedIcon from "@mui/icons-material/ErrorRounded";
 import AutorenewRoundedIcon from "@mui/icons-material/AutorenewRounded";
-import SmartToyRoundedIcon from "@mui/icons-material/SmartToyRounded";
-import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
 import FolderRoundedIcon from "@mui/icons-material/FolderRounded";
 import CodeRoundedIcon from "@mui/icons-material/CodeRounded";
 import LayersRoundedIcon from "@mui/icons-material/LayersRounded";
 import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
+import SmartToyRoundedIcon from "@mui/icons-material/SmartToyRounded";
 
 import type {
   RepositoryDashboardResponse,
@@ -45,7 +46,7 @@ export interface RepositoryAnalysisCardProps {
 
   message?: string;
 
-  dashboard?: RepositoryDashboardResponse;
+  dashboard?: RepositoryDashboardResponse | null;
 
   onPromptClick?: (
     prompt: string,
@@ -56,20 +57,14 @@ export interface RepositoryAnalysisCardProps {
   ) => void;
 }
 
-const providerColors: Record<
-  string,
-  string
-> = {
+const providerColors: Record<string, string> = {
   github: "#24292F",
   gitlab: "#FC6D26",
   bitbucket: "#0052CC",
   azure: "#0078D4",
 };
 
-const gradients: Record<
-  string,
-  string
-> = {
+const gradients = {
   primary:
     "linear-gradient(135deg,#7C3AED,#4F46E5)",
 
@@ -85,7 +80,7 @@ const gradients: Record<
 
 function getProviderColor(
   provider: string,
-) {
+): string {
   return (
     providerColors[
       provider.toLowerCase()
@@ -96,53 +91,37 @@ function getProviderColor(
 function getSourceIcon(
   source: string,
 ) {
-  switch (
-    source.toLowerCase()
-  ) {
+  switch (source.toLowerCase()) {
     case "github":
       return <GitHubIcon />;
 
     default:
-      return (
-        <CloudUploadRoundedIcon />
-      );
+      return <CloudUploadRoundedIcon />;
   }
 }
 
 function getStatusIcon(
   status: string,
 ) {
-  switch (
-    status.toLowerCase()
-  ) {
+  switch (status.toLowerCase()) {
     case "completed":
-      return (
-        <CheckCircleRoundedIcon />
-      );
+      return <CheckCircleRoundedIcon />;
 
     case "failed":
-      return (
-        <ErrorRoundedIcon />
-      );
+      return <ErrorRoundedIcon />;
 
     default:
-      return (
-        <AutorenewRoundedIcon />
-      );
+      return <AutorenewRoundedIcon />;
   }
 }
 
-type StatusColor =
-    | "primary"
-    | "success"
-    | "error";
-
 function getStatusColor(
-    status: string,
-): StatusColor {
-  switch (
-    status.toLowerCase()
-  ) {
+  status: string,
+):
+  | "primary"
+  | "success"
+  | "error" {
+  switch (status.toLowerCase()) {
     case "completed":
       return "success";
 
@@ -152,6 +131,18 @@ function getStatusColor(
     default:
       return "primary";
   }
+}
+
+function normalizeProgress(
+  progress: number | undefined,
+): number {
+  return Math.max(
+    0,
+    Math.min(
+      100,
+      Number(progress ?? 0),
+    ),
+  );
 }
 
 export default function RepositoryAnalysisCard({
@@ -167,42 +158,202 @@ export default function RepositoryAnalysisCard({
 }: RepositoryAnalysisCardProps) {
   const navigate = useNavigate();
 
+  const normalizedStatus =
+    status.toLowerCase();
+
+  const normalizedProgress =
+    normalizeProgress(progress);
+
+  const completed =
+    normalizedStatus === "completed";
+
+  const failed =
+    normalizedStatus === "failed";
+
+  const processing =
+    !completed && !failed;
+
   const providerColor =
     getProviderColor(sourceType);
 
-  const statusColor =
-    getStatusColor(status);
+  /*
+   * ---------------------------------------------------------
+   * Dynamic dashboard values
+   * ---------------------------------------------------------
+   */
 
-  const completed =
-    status.toLowerCase() ===
-    "completed";
+  const statistics =
+    dashboard?.statistics;
+
+  const languages =
+    dashboard?.languages;
+
+  const architecture =
+    dashboard?.architecture;
+
+  const health =
+    dashboard?.health;
+
+  const totalFiles =
+    statistics?.total_files ?? 0;
+
+  const totalLanguages =
+    languages?.total_languages ?? 0;
+
+  const totalDirectories =
+    architecture?.total_directories ?? 0;
+
+  const healthScore =
+    health?.health_score ?? null;
+
+  /*
+   * ---------------------------------------------------------
+   * Dynamic summary
+   * ---------------------------------------------------------
+   */
+
+  const summary = useMemo(() => {
+    if (dashboard?.summary) {
+      return dashboard.summary;
+    }
+
+    if (failed) {
+      return (
+        message ??
+        "Repository analysis failed. Please try processing the repository again."
+      );
+    }
+
+    if (processing) {
+      return (
+        message ??
+        "The repository is currently being processed. Analysis details will appear when indexing is complete."
+      );
+    }
+
+    return (
+      message ??
+      "Repository analysis completed successfully."
+    );
+  }, [
+    dashboard?.summary,
+    failed,
+    processing,
+    message,
+  ]);
+
+  /*
+   * ---------------------------------------------------------
+   * Dynamic suggested questions
+   *
+   * These are generated from available repository information.
+   * They are not tied to a particular repository.
+   * ---------------------------------------------------------
+   */
+
+  const suggestedQuestions =
+    useMemo(() => {
+      const questions: string[] = [];
+
+      if (
+        architecture &&
+        totalDirectories > 0
+      ) {
+        questions.push(
+          "Explain the repository architecture",
+        );
+      }
+
+      if (
+        languages &&
+        totalLanguages > 0
+      ) {
+        questions.push(
+          "Explain the programming languages used",
+        );
+      }
+
+      if (totalFiles > 0) {
+        questions.push(
+          "Explain the important files",
+        );
+      }
+
+      if (healthScore !== null) {
+        questions.push(
+          "Explain the repository health",
+        );
+      }
+
+      questions.push(
+        "Explain the project structure",
+      );
+
+      questions.push(
+        "Explain the main application flow",
+      );
+
+      questions.push(
+        "Identify important dependencies",
+      );
+
+      /*
+       * Remove duplicates while preserving order.
+       */
+
+      return Array.from(
+        new Set(questions),
+      ).slice(0, 6);
+    }, [
+      architecture,
+      totalDirectories,
+      languages,
+      totalLanguages,
+      totalFiles,
+      healthScore,
+    ]);
+
+  /*
+   * ---------------------------------------------------------
+   * Dashboard navigation
+   * ---------------------------------------------------------
+   */
+
+  const handleDashboardClick =
+    () => {
+      if (
+        dashboard &&
+        onOpenDashboard
+      ) {
+        onOpenDashboard(
+          dashboard,
+        );
+
+        return;
+      }
+
+      navigate(
+        `/repositories/${repositoryId}`,
+      );
+    };
 
   return (
     <Card
       elevation={0}
       sx={{
-        borderRadius: 6,
+        borderRadius: 5,
         overflow: "hidden",
         border:
           "1px solid rgba(226,232,240,.9)",
-
         background:
           "linear-gradient(180deg,#FFFFFF 0%,#FCFCFF 100%)",
-
         boxShadow:
-          "0 20px 50px rgba(15,23,42,.08)",
-
-        transition: ".25s",
-
-        "&:hover": {
-          transform: "translateY(-4px)",
-
-          boxShadow:
-            "0 28px 60px rgba(15,23,42,.12)",
-        },
+          "0 16px 45px rgba(15,23,42,.08)",
       }}
     >
-      {/* Top Gradient */}
+      {/* =====================================================
+          Top Accent
+      ====================================================== */}
 
       <Box
         sx={{
@@ -214,32 +365,40 @@ export default function RepositoryAnalysisCard({
 
       <CardContent
         sx={{
-          p: 4,
+          p: {
+            xs: 2.5,
+            md: 3.5,
+          },
         }}
       >
-        <Stack spacing={4}>
-          {/* Repository Header */}
+        <Stack spacing={3}>
+          {/* =================================================
+              Repository Header
+          ================================================== */}
 
           <Stack
-            direction="row"
+            direction={{
+              xs: "column",
+              sm: "row",
+            }}
             justifyContent="space-between"
-            alignItems="center"
+            alignItems={{
+              xs: "flex-start",
+              sm: "center",
+            }}
+            spacing={2}
           >
             <Stack
               direction="row"
-              spacing={2.5}
+              spacing={2}
               alignItems="center"
             >
               <Avatar
                 sx={{
-                  width: 64,
-                  height: 64,
-
+                  width: 54,
+                  height: 54,
                   bgcolor:
                     providerColor,
-
-                  boxShadow:
-                    "0 12px 28px rgba(0,0,0,.15)",
                 }}
               >
                 {getSourceIcon(
@@ -249,7 +408,7 @@ export default function RepositoryAnalysisCard({
 
               <Box>
                 <Typography
-                  variant="h5"
+                  variant="h6"
                   fontWeight={800}
                 >
                   {repositoryName}
@@ -258,22 +417,19 @@ export default function RepositoryAnalysisCard({
                 <Typography
                   variant="body2"
                   color="text.secondary"
-                  sx={{
-                    mt: .5,
-                  }}
                 >
-                  AI Repository Analysis
+                  Repository analysis
                 </Typography>
 
                 <Stack
                   direction="row"
                   spacing={1}
-                  mt={2}
+                  mt={1}
                   flexWrap="wrap"
                 >
                   <Chip
-                    label={sourceType}
                     size="small"
+                    label={sourceType}
                     sx={{
                       bgcolor:
                         `${providerColor}15`,
@@ -287,159 +443,149 @@ export default function RepositoryAnalysisCard({
 
                   <Chip
                     size="small"
-                    color={statusColor}
+                    color={getStatusColor(
+                      status,
+                    )}
                     icon={getStatusIcon(
                       status,
                     )}
-                    label={status}
+                    label={
+                      status ||
+                      "processing"
+                    }
                   />
-
-                  {completed && (
-                    <Chip
-                      size="small"
-                      icon={
-                        <AutoAwesomeRoundedIcon />
-                      }
-                      label="AI Ready"
-                      sx={{
-                        color: "#fff",
-
-                        fontWeight: 700,
-
-                        background:
-                          gradients.success,
-                      }}
-                    />
-                  )}
                 </Stack>
               </Box>
             </Stack>
 
-            <Button
-              disabled={!completed}
-              variant="contained"
-              startIcon={
-                <VisibilityRoundedIcon />
-              }
-              onClick={() => {
-                if (
-                  dashboard &&
-                  onOpenDashboard
-                ) {
-                  onOpenDashboard(
-                    dashboard,
-                  );
-                  return;
+            {/* Small dashboard link */}
+            {completed && (
+              <Box
+                component="button"
+                type="button"
+                onClick={
+                  handleDashboardClick
                 }
-
-                navigate(
-                  `/repositories/${repositoryId}`,
-                );
-              }}
-              sx={{
-                px: 3.5,
-
-                height: 48,
-
-                borderRadius: 3,
-
-                fontWeight: 700,
-
-                background:
-                  gradients.primary,
-
-                boxShadow:
-                  "0 12px 30px rgba(124,58,237,.35)",
-
-                "&:hover": {
+                sx={{
+                  border: 0,
                   background:
-                    gradients.primary,
-
-                  transform:
-                    "translateY(-2px)",
-                },
-              }}
-            >
-              Open Dashboard
-            </Button>
+                    "transparent",
+                  color: "#4F46E5",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 0.5,
+                  fontSize: 14,
+                  fontWeight: 700,
+                  p: 0,
+                  "&:hover": {
+                    color: "#3730A3",
+                    textDecoration:
+                      "underline",
+                  },
+                }}
+              >
+                View Dashboard
+                <ArrowForwardRoundedIcon
+                  sx={{
+                    fontSize: 18,
+                  }}
+                />
+              </Box>
+            )}
           </Stack>
 
-          {/* Progress */}
+          {/* =================================================
+              Processing Progress
+          ================================================== */}
 
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-
-              borderRadius: 4,
-
-              bgcolor: "#F8FAFC",
-
-              border:
-                "1px solid #E2E8F0",
-            }}
-          >
-            <Stack spacing={2}>
-              <Stack
-                direction="row"
-                justifyContent="space-between"
-              >
-                <Typography
-                  fontWeight={700}
+          {(processing || failed) && (
+            <Paper
+              elevation={0}
+              sx={{
+                p: 2.5,
+                borderRadius: 3,
+                bgcolor:
+                  failed
+                    ? "#FEF2F2"
+                    : "#F8FAFC",
+                border:
+                  failed
+                    ? "1px solid #FECACA"
+                    : "1px solid #E2E8F0",
+              }}
+            >
+              <Stack spacing={1.5}>
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
                 >
-                  Repository Analysis
-                </Typography>
+                  <Typography
+                    fontWeight={700}
+                  >
+                    {failed
+                      ? "Repository Analysis Failed"
+                      : "Repository Analysis"}
+                  </Typography>
+
+                  {!failed && (
+                    <Typography
+                      fontWeight={700}
+                      color="primary"
+                    >
+                      {normalizedProgress}%
+                    </Typography>
+                  )}
+                </Stack>
+
+                {!failed && (
+                  <LinearProgress
+                    variant="determinate"
+                    value={
+                      normalizedProgress
+                    }
+                    sx={{
+                      height: 9,
+                      borderRadius: 999,
+                      bgcolor:
+                        "#E2E8F0",
+                      "& .MuiLinearProgress-bar":
+                        {
+                          borderRadius: 999,
+                          background:
+                            gradients.primary,
+                        },
+                    }}
+                  />
+                )}
 
                 <Typography
-                  fontWeight={700}
-                  color="primary"
+                  variant="body2"
+                  color="text.secondary"
                 >
-                  {progress}%
+                  {message ??
+                    (failed
+                      ? "Unable to complete repository processing."
+                      : "Clone → Scan → Parse → Analyze → Chunk → Embed → Qdrant")}
                 </Typography>
               </Stack>
+            </Paper>
+          )}
 
-              <LinearProgress
-                variant="determinate"
-                value={progress}
-                sx={{
-                  height: 12,
-
-                  borderRadius: 999,
-
-                  bgcolor:
-                    "#E2E8F0",
-
-                  "& .MuiLinearProgress-bar":
-                    {
-                      borderRadius: 999,
-
-                      background:
-                        gradients.primary,
-                    },
-                }}
-              />
-
-              <Typography
-                variant="body2"
-                color="text.secondary"
-              >
-                {message ??
-                  "Repository indexing completed successfully."}
-              </Typography>
-            </Stack>
-          </Paper>
-                    {/* ============================================
-              AI Summary
-          ============================================ */}
+          {/* =================================================
+              Dynamic AI Summary
+          ================================================== */}
 
           <Paper
             elevation={0}
             sx={{
-              p: 3,
-              borderRadius: 4,
+              p: 2.8,
+              borderRadius: 3.5,
               background:
                 "linear-gradient(135deg,#F8FAFF,#EEF4FF)",
-              border: "1px solid #DCE7FF",
+              border:
+                "1px solid #DCE7FF",
             }}
           >
             <Stack
@@ -447,478 +593,452 @@ export default function RepositoryAnalysisCard({
                 xs: "column",
                 md: "row",
               }}
-              spacing={3}
-              alignItems="center"
+              spacing={2}
+              alignItems="flex-start"
             >
-              <Box flex={1}>
-                <Stack
-                  direction="row"
-                  spacing={1}
-                  alignItems="center"
-                  mb={2}
-                >
-                  <AutoAwesomeRoundedIcon
-                    sx={{
-                      color: "#7C3AED",
-                    }}
-                  />
+              <AutoAwesomeRoundedIcon
+                sx={{
+                  color: "#7C3AED",
+                  mt: 0.3,
+                }}
+              />
 
-                  <Typography
-                    variant="h6"
-                    fontWeight={700}
-                  >
-                    AI Repository Summary
-                  </Typography>
-                </Stack>
+              <Box flex={1}>
+                <Typography
+                  variant="subtitle1"
+                  fontWeight={800}
+                  mb={1}
+                >
+                  Repository Summary
+                </Typography>
 
                 <Typography
                   color="text.secondary"
                   sx={{
-                    lineHeight: 1.8,
+                    lineHeight: 1.75,
+                    whiteSpace:
+                      "pre-line",
                   }}
                 >
-                  {completed
-                    ? (
-                        dashboard?.summary ??
-                        "Repository indexed successfully."
-                      )
-                    : "Repository is currently being analyzed. AI summary will appear after indexing completes."}
+                  {summary}
                 </Typography>
               </Box>
 
-              <Avatar
-                sx={{
-                  width: 90,
-                  height: 90,
-                  bgcolor: "#EEF2FF",
-                }}
-              >
-                <SmartToyRoundedIcon
-                  sx={{
-                    fontSize: 42,
-                    color: "#4F46E5",
-                  }}
+              {processing && (
+                <CircularProgress
+                  size={28}
                 />
-              </Avatar>
+              )}
             </Stack>
           </Paper>
 
-          {/* ============================================
-                Repository Statistics
-          ============================================ */}
+          {/* =================================================
+              Dynamic Statistics
+          ================================================== */}
 
-          <Grid
-            container
-            spacing={2}
-          >
-            <Grid
-              item
-              xs={12}
-              sm={6}
-              md={3}
-            >
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                  border:
-                    "1px solid #E2E8F0",
-                  textAlign: "center",
-                  transition: ".25s",
-
-                  "&:hover": {
-                    transform:
-                      "translateY(-4px)",
-                  },
-                }}
+          {completed && (
+            <>
+              <Grid
+                container
+                spacing={2}
               >
-                <Avatar
-                  sx={{
-                    mx: "auto",
-                    mb: 2,
-                    bgcolor: "#DBEAFE",
-                  }}
+                <Grid
+                  item
+                  xs={12}
+                  sm={6}
+                  md={3}
                 >
-                  <FolderRoundedIcon
-                    color="primary"
-                  />
-                </Avatar>
-
-                <Typography
-                  variant="h4"
-                  fontWeight={800}
-                >
-                  {dashboard?.statistics?.total_files ?? 0}
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                >
-                  Files
-                </Typography>
-              </Paper>
-            </Grid>
-
-            <Grid
-              item
-              xs={12}
-              sm={6}
-              md={3}
-            >
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                  border:
-                    "1px solid #E2E8F0",
-                  textAlign: "center",
-                }}
-              >
-                <Avatar
-                  sx={{
-                    mx: "auto",
-                    mb: 2,
-                    bgcolor: "#DCFCE7",
-                  }}
-                >
-                  <CodeRoundedIcon
+                  <Paper
+                    elevation={0}
                     sx={{
-                      color: "#16A34A",
-                    }}
-                  />
-                </Avatar>
-
-                <Typography
-                  variant="h4"
-                  fontWeight={800}
-                >
-                  {dashboard?.languages?.total_languages ?? 0}
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                >
-                  Languages
-                </Typography>
-              </Paper>
-            </Grid>
-
-            <Grid
-              item
-              xs={12}
-              sm={6}
-              md={3}
-            >
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                  border:
-                    "1px solid #E2E8F0",
-                  textAlign: "center",
-                }}
-              >
-                <Avatar
-                  sx={{
-                    mx: "auto",
-                    mb: 2,
-                    bgcolor: "#FEF3C7",
-                  }}
-                >
-                  <LayersRoundedIcon
-                    sx={{
-                      color: "#D97706",
-                    }}
-                  />
-                </Avatar>
-
-                <Typography
-                  variant="h4"
-                  fontWeight={800}
-                >
-                  {dashboard?.architecture?.total_directories ?? 0}
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                >
-                  Modules
-                </Typography>
-              </Paper>
-            </Grid>
-
-            <Grid
-              item
-              xs={12}
-              sm={6}
-              md={3}
-            >
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  borderRadius: 4,
-                  border:
-                    "1px solid #E2E8F0",
-                  textAlign: "center",
-                }}
-              >
-                <Avatar
-                  sx={{
-                    mx: "auto",
-                    mb: 2,
-                    background:
-                      gradients.success,
-                  }}
-                >
-                  <CheckCircleRoundedIcon />
-                </Avatar>
-
-                <Typography
-                  variant="h4"
-                  fontWeight={800}
-                >
-                  {dashboard?.health
-                    ?.health_score ?? 0}
-                  %
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                >
-                  Health Score
-                </Typography>
-              </Paper>
-            </Grid>
-          </Grid>
-                    {/* ============================================
-                Suggested Questions
-          ============================================ */}
-
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              borderRadius: 4,
-              border: "1px solid #E2E8F0",
-              bgcolor: "#FFFFFF",
-            }}
-          >
-            <Stack spacing={2.5}>
-              <Stack
-                direction="row"
-                spacing={1}
-                alignItems="center"
-              >
-                <AutoAwesomeRoundedIcon
-                  color="primary"
-                />
-
-                <Typography
-                  variant="h6"
-                  fontWeight={700}
-                >
-                  Suggested Questions
-                </Typography>
-              </Stack>
-
-              <Box
-                sx={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: 1.2,
-                }}
-              >
-                {[
-                  "Explain Architecture",
-                  "List APIs",
-                  "Authentication Flow",
-                  "Database Design",
-                  "Folder Structure",
-                  "Security Review",
-                  "Dependencies",
-                  "Entry Point",
-                ].map((prompt) => (
-                  <Chip
-                    key={prompt}
-                    clickable
-                    label={prompt}
-                    onClick={() =>
-                      onPromptClick?.(prompt)
-                    }
-                    deleteIcon={
-                      <ArrowForwardRoundedIcon />
-                    }
-                    onDelete={() =>
-                      onPromptClick?.(prompt)
-                    }
-                    sx={{
-                      borderRadius: 999,
-                      px: 1,
-                      py: 2.5,
-                      bgcolor: "#F8FAFC",
+                      p: 2.5,
+                      borderRadius: 3,
                       border:
                         "1px solid #E2E8F0",
-                      fontWeight: 600,
-                      transition: ".25s",
-
-                      "&:hover": {
-                        bgcolor: "#EEF2FF",
-                        borderColor: "#6366F1",
-                        color: "#4F46E5",
-                        transform:
-                          "translateY(-2px)",
-                      },
                     }}
-                  />
-                ))}
-              </Box>
-            </Stack>
-          </Paper>
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      alignItems="center"
+                    >
+                      <Avatar
+                        sx={{
+                          bgcolor:
+                            "#DBEAFE",
+                        }}
+                      >
+                        <FolderRoundedIcon
+                          color="primary"
+                        />
+                      </Avatar>
+
+                      <Box>
+                        <Typography
+                          variant="h5"
+                          fontWeight={800}
+                        >
+                          {totalFiles}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Files
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                </Grid>
+
+                <Grid
+                  item
+                  xs={12}
+                  sm={6}
+                  md={3}
+                >
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 3,
+                      border:
+                        "1px solid #E2E8F0",
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      alignItems="center"
+                    >
+                      <Avatar
+                        sx={{
+                          bgcolor:
+                            "#DCFCE7",
+                        }}
+                      >
+                        <CodeRoundedIcon
+                          sx={{
+                            color:
+                              "#16A34A",
+                          }}
+                        />
+                      </Avatar>
+
+                      <Box>
+                        <Typography
+                          variant="h5"
+                          fontWeight={800}
+                        >
+                          {totalLanguages}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Languages
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                </Grid>
+
+                <Grid
+                  item
+                  xs={12}
+                  sm={6}
+                  md={3}
+                >
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 3,
+                      border:
+                        "1px solid #E2E8F0",
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      alignItems="center"
+                    >
+                      <Avatar
+                        sx={{
+                          bgcolor:
+                            "#FEF3C7",
+                        }}
+                      >
+                        <LayersRoundedIcon
+                          sx={{
+                            color:
+                              "#D97706",
+                          }}
+                        />
+                      </Avatar>
+
+                      <Box>
+                        <Typography
+                          variant="h5"
+                          fontWeight={800}
+                        >
+                          {totalDirectories}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Directories
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                </Grid>
+
+                <Grid
+                  item
+                  xs={12}
+                  sm={6}
+                  md={3}
+                >
+                  <Paper
+                    elevation={0}
+                    sx={{
+                      p: 2.5,
+                      borderRadius: 3,
+                      border:
+                        "1px solid #E2E8F0",
+                    }}
+                  >
+                    <Stack
+                      direction="row"
+                      spacing={1.5}
+                      alignItems="center"
+                    >
+                      <Avatar
+                        sx={{
+                          background:
+                            gradients.success,
+                        }}
+                      >
+                        <CheckCircleRoundedIcon />
+                      </Avatar>
+
+                      <Box>
+                        <Typography
+                          variant="h5"
+                          fontWeight={800}
+                        >
+                          {healthScore !==
+                          null
+                            ? `${healthScore}%`
+                            : "—"}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          color="text.secondary"
+                        >
+                          Health Score
+                        </Typography>
+                      </Box>
+                    </Stack>
+                  </Paper>
+                </Grid>
+              </Grid>
+
+              {/* =================================================
+                  Dynamic Suggested Questions
+              ================================================== */}
+
+              {suggestedQuestions.length >
+                0 && (
+                <Paper
+                  elevation={0}
+                  sx={{
+                    p: 2.8,
+                    borderRadius: 3.5,
+                    border:
+                      "1px solid #E2E8F0",
+                  }}
+                >
+                  <Stack spacing={2}>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      alignItems="center"
+                    >
+                      <SmartToyRoundedIcon
+                        color="primary"
+                      />
+
+                      <Typography
+                        fontWeight={800}
+                      >
+                        Ask about this repository
+                      </Typography>
+                    </Stack>
+
+                    <Box
+                      sx={{
+                        display:
+                          "flex",
+                        flexWrap:
+                          "wrap",
+                        gap: 1,
+                      }}
+                    >
+                      {suggestedQuestions.map(
+                        (prompt) => (
+                          <Chip
+                            key={prompt}
+                            clickable
+                            label={
+                              prompt
+                            }
+                            deleteIcon={
+                              <ArrowForwardRoundedIcon />
+                            }
+                            onClick={() =>
+                              onPromptClick?.(
+                                prompt,
+                              )
+                            }
+                            onDelete={() =>
+                              onPromptClick?.(
+                                prompt,
+                              )
+                            }
+                            sx={{
+                              borderRadius:
+                                999,
+                              fontWeight:
+                                600,
+                            }}
+                          />
+                        ),
+                      )}
+                    </Box>
+                  </Stack>
+                </Paper>
+              )}
+            </>
+          )}
 
           <Divider />
 
-          {/* ============================================
-                Action Buttons
-          ============================================ */}
+          {/* =================================================
+              Bottom actions
+          ================================================== */}
 
           <Stack
             direction={{
               xs: "column",
               sm: "row",
             }}
-            spacing={2}
-          >
-            <Button
-              fullWidth
-              size="large"
-              variant="contained"
-              startIcon={
-                <VisibilityRoundedIcon />
-              }
-              onClick={() => {
-                if (
-                  dashboard &&
-                  onOpenDashboard
-                ) {
-                  onOpenDashboard(
-                    dashboard,
-                  );
-                  return;
-                }
-
-                navigate(
-                  `/repositories/${repositoryId}`,
-                );
-              }}
-              sx={{
-                height: 56,
-                borderRadius: 3,
-                fontWeight: 700,
-                fontSize: 15,
-                textTransform: "none",
-
-                background:
-                  gradients.primary,
-
-                boxShadow:
-                  "0 12px 30px rgba(99,102,241,.35)",
-
-                "&:hover": {
-                  background:
-                    gradients.primary,
-                  transform:
-                    "translateY(-2px)",
-                },
-              }}
-            >
-              Open Repository Dashboard
-            </Button>
-
-            <Button
-              fullWidth
-              size="large"
-              variant="outlined"
-              startIcon={
-                <SmartToyRoundedIcon />
-              }
-              onClick={() =>
-                onPromptClick?.(
-                  "Explain this repository in detail.",
-                )
-              }
-              sx={{
-                height: 56,
-                borderRadius: 3,
-                fontWeight: 700,
-                fontSize: 15,
-                textTransform: "none",
-
-                borderWidth: 2,
-
-                "&:hover": {
-                  borderWidth: 2,
-                  bgcolor: "#EEF2FF",
-                },
-              }}
-            >
-              Ask AI
-            </Button>
-          </Stack>
-
-          {/* ============================================
-                Repository Ready
-          ============================================ */}
-
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              borderRadius: 4,
-              bgcolor: "#ECFDF5",
-              border: "1px solid #BBF7D0",
+            justifyContent="space-between"
+            alignItems={{
+              xs: "stretch",
+              sm: "center",
             }}
+            spacing={2}
           >
             <Stack
               direction="row"
-              spacing={2}
+              spacing={1}
               alignItems="center"
             >
-              <Avatar
+              {completed && (
+                <>
+                  <CheckCircleRoundedIcon
+                    sx={{
+                      color:
+                        "#10B981",
+                    }}
+                  />
+
+                  <Typography
+                    variant="body2"
+                    fontWeight={700}
+                    color="success.main"
+                  >
+                    Repository ready
+                  </Typography>
+                </>
+              )}
+
+              {processing && (
+                <>
+                  <AutorenewRoundedIcon
+                    color="primary"
+                  />
+
+                  <Typography
+                    variant="body2"
+                    color="text.secondary"
+                  >
+                    Processing repository…
+                  </Typography>
+                </>
+              )}
+
+              {failed && (
+                <>
+                  <ErrorRoundedIcon
+                    color="error"
+                  />
+
+                  <Typography
+                    variant="body2"
+                    color="error"
+                  >
+                    Repository processing failed
+                  </Typography>
+                </>
+              )}
+            </Stack>
+
+            {completed && (
+              <Box
+                component="button"
+                type="button"
+                onClick={
+                  handleDashboardClick
+                }
                 sx={{
-                  bgcolor: "#10B981",
+                  border: 0,
+                  background:
+                    "transparent",
+                  color: "#4F46E5",
+                  cursor: "pointer",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent:
+                    "center",
+                  gap: 0.5,
+                  fontSize: 14,
+                  fontWeight: 800,
+                  p: 0,
+                  "&:hover": {
+                    textDecoration:
+                      "underline",
+                    color:
+                      "#3730A3",
+                  },
                 }}
               >
-                <CheckCircleRoundedIcon />
-              </Avatar>
-
-              <Box>
-                <Typography
-                  fontWeight={700}
-                >
-                  {
-                  completed
-                      ? "Repository Ready"
-                      : "Repository Processing"
-                  }
-                </Typography>
-
-                <Typography
-                  variant="body2"
-                  color="text.secondary"
-                  mt={0.5}
-                >
-                  {completed
-                    ? "Your repository has been successfully indexed. You can now explore architecture, APIs, dependencies and AI insights."
-                    : "Repository indexing is currently running. This page will automatically become fully available after processing finishes."}
-                </Typography>
+                View Dashboard
+                <ArrowForwardRoundedIcon
+                  sx={{
+                    fontSize: 18,
+                  }}
+                />
               </Box>
-            </Stack>
-          </Paper>
-
+            )}
+          </Stack>
         </Stack>
       </CardContent>
     </Card>

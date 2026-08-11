@@ -337,7 +337,7 @@ class ImageUnderstandingService:
 
         if run_vision:
             try:
-                vision_result = self._vision_provider.analyze(
+                vision_result = await self._vision_provider.analyze(
                     path,
                     prompt=question,
                     **kwargs,

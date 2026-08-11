@@ -147,6 +147,34 @@ class DocumentSearchTool(BaseTool):
                 filters=filters,
             )
             
+            # =========================================================
+            # STRICT REPOSITORY RETRIEVAL BOUNDARY
+            # =========================================================
+            # HybridSearchService applies repository filters, but this
+            # second boundary prevents cross-repository knowledge from
+            # reaching reranking/context generation.
+            if repository_id:
+                expected_repository_id = str(repository_id).strip()
+
+                retrieved_chunks = [
+                    chunk
+                    for chunk in retrieved_chunks
+                    if (
+                        str(chunk.get("repository_id") or "").strip()
+                        == expected_repository_id
+                        and str(
+                            chunk.get("knowledge_type") or "repository"
+                        ).strip().lower()
+                        == "repository"
+                    )
+                ]
+
+                logger.info(
+                    "Repository boundary applied | repository=%s | chunks=%d",
+                    expected_repository_id,
+                    len(retrieved_chunks),
+                )
+
             print("\nRetrieved:", len(retrieved_chunks))
 
             for i, chunk in enumerate(retrieved_chunks[:5]):

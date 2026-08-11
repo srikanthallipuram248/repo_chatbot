@@ -356,9 +356,19 @@ class RetrievalService:
                 for source in sources
             ],
         )
+
+        logger.info(
+            "Resolved media scope | image_ids=%s | media_enabled=%s",
+            effective_image_ids,
+            KnowledgeSource.MEDIA in sources,
+        )
         logger.info(
             "Document IDs: %s",
             effective_document_ids,
+        )
+        logger.info(
+            "Image IDs: %s",
+            effective_image_ids,
         )
         logger.info(
             "Repository ID: %s",
@@ -1296,16 +1306,99 @@ class RetrievalService:
                 normal_ids.append(document_id)
                 continue
 
-            mime_type = (
-                document.mime_type or ""
-            ).strip().lower()
+            # --------------------------------------------------
+            # Detect image documents robustly.
+            #
+            # Some uploaded-image records may have a missing/empty
+            # MIME type depending on how the upload endpoint stores
+            # metadata. In that case, fall back to the stored file
+            # extension / original filename / file path.
+            #
+            # This is important because image documents must go to
+            # MEDIA -> ImageUnderstandingService -> OCR + Vision,
+            # never to text-document RAG.
+            # --------------------------------------------------
 
-            if mime_type.startswith("image/"):
+            if self._is_image_document(document):
                 image_ids.append(int(document_id))
+                logger.info(
+                    "IMAGE DOCUMENT DETECTED | id=%s | "
+                    "mime_type=%s | filename=%s",
+                    document_id,
+                    getattr(document, "mime_type", None),
+                    (
+                        getattr(document, "original_file_name", None)
+                        or getattr(document, "title", None)
+                    ),
+                )
             else:
                 normal_ids.append(int(document_id))
 
         return normal_ids, image_ids
+
+    @staticmethod
+    def _is_image_document(
+        document: Document,
+    ) -> bool:
+        """
+        Determine whether a Document record represents an image.
+
+        MIME type is preferred, but uploaded records are allowed to
+        fall back to filename/extension/path metadata. This prevents
+        image uploads from accidentally entering text RAG when the
+        upload record does not contain a MIME type.
+
+        Supported image formats:
+            jpg, jpeg, png, webp, bmp, gif, tif, tiff
+        """
+
+        image_extensions = {
+            ".jpg",
+            ".jpeg",
+            ".png",
+            ".webp",
+            ".bmp",
+            ".gif",
+            ".tif",
+            ".tiff",
+        }
+
+        # 1. MIME type is the strongest signal.
+        mime_type = str(
+            getattr(document, "mime_type", None) or ""
+        ).strip().lower()
+
+        if mime_type.startswith("image/"):
+            return True
+
+        # 2. Check common stored filename fields.
+        candidate_names = (
+            getattr(document, "original_file_name", None),
+            getattr(document, "file_name", None),
+            getattr(document, "filename", None),
+            getattr(document, "title", None),
+            getattr(document, "file_path", None),
+            getattr(document, "path", None),
+        )
+
+        for value in candidate_names:
+            if not value:
+                continue
+
+            try:
+                suffix = (
+                    __import__("pathlib")
+                    .Path(str(value))
+                    .suffix
+                    .lower()
+                )
+            except (TypeError, ValueError):
+                continue
+
+            if suffix in image_extensions:
+                return True
+
+        return False
 
     def _get_document_filename(
         self,

@@ -3,31 +3,47 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Text, func
+from sqlalchemy import DateTime, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.database import Base
-from src.modules.repositories.enums.repository_status import (
-    RepositoryStatus,
-)
 from src.modules.repositories.enums.repository_source import (
     RepositorySource,
+)
+from src.modules.repositories.enums.repository_status import (
+    RepositoryStatus,
 )
 
 
 class RepositoryModel(Base):
     """
     Repository metadata and lifecycle information.
+
+    Processing progress is stored separately from the lifecycle status.
+
+    Example:
+
+        status = "indexing"
+        progress = 73
+        current_step = "Generating embeddings and indexing (128/187)"
     """
 
     __tablename__ = "repositories"
+
+    # ============================================================
+    # Identity
+    # ============================================================
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
+
+    # ============================================================
+    # Repository Information
+    # ============================================================
 
     name: Mapped[str] = mapped_column(
         String(255),
@@ -47,12 +63,6 @@ class RepositoryModel(Base):
         default=RepositorySource.GITHUB.value,
     )
 
-    status: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        default=RepositoryStatus.PENDING.value,
-    )
-
     branch: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True,
@@ -62,6 +72,32 @@ class RepositoryModel(Base):
         Text,
         nullable=True,
     )
+
+    # ============================================================
+    # Processing Status
+    # ============================================================
+
+    status: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+        default=RepositoryStatus.PENDING.value,
+    )
+
+    progress: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+    )
+
+    current_step: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="Waiting to start",
+    )
+
+    # ============================================================
+    # Timestamps
+    # ============================================================
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -75,6 +111,10 @@ class RepositoryModel(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+    # ============================================================
+    # Relationships
+    # ============================================================
 
     files: Mapped[list["RepositoryFileModel"]] = relationship(
         "RepositoryFileModel",

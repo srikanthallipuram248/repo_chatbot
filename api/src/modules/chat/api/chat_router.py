@@ -88,6 +88,15 @@ async def stream_chat(
         print("Message:", request.message)
         print("====================================\n")
 
+        print("\n========== CHAT REQUEST DEBUG ==========")
+        print("Conversation:", request.conversation_id)
+        print("Message:", request.message)
+        print("Document IDs:", request.document_ids)
+        print("Image IDs:", request.image_ids)
+        print("Repository ID:", request.repository_id)
+        print("Web Search:", request.web_search)
+        print("========================================\n")
+
         logger.debug(
             "Chat stream started | conversation=%s",
             request.conversation_id,

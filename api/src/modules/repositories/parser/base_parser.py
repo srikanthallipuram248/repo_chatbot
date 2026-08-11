@@ -12,15 +12,8 @@ class BaseParser(ABC):
     """
     Base class for all language parsers.
 
-    Every parser is responsible for converting a source file into a
+    Every parser converts a source file into the common
     language-independent ParsedModule representation.
-
-    Examples:
-        PythonParser
-        TypeScriptParser
-        JavaParser
-        GoParser
-        CSharpParser
     """
 
     @abstractmethod

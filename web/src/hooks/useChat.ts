@@ -408,9 +408,11 @@ export const useChat = () => {
              * The analyzed repository becomes the active repository for
              * follow-up questions in this chat.
              */
+            // Keep repository selected for follow-up questions, but do NOT
+            // open the dashboard automatically. It opens only when the
+            // user explicitly clicks "View Dashboard".
             selectedRepositoryIdRef.current = repositoryId;
             setSelectedRepositoryId(repositoryId);
-            setSelectedRepositoryDashboard(dashboard);
 
             updateAssistantMessage(messageId, (message) => ({
               ...message,
@@ -703,9 +705,9 @@ export const useChat = () => {
           Restore Repository Dashboard
         ----------------------------------------- */
 
-        setSelectedRepositoryDashboard(
-          latestRepositoryMessage?.repository?.dashboard ?? null,
-        );
+        // Do not automatically open the dashboard when a conversation
+        // is restored. The user must click "View Dashboard".
+        setSelectedRepositoryDashboard(null);
 
         /* -----------------------------------------
           Resume Repository Polling

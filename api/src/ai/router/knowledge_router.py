@@ -384,24 +384,48 @@ class KnowledgeRouter:
         )
 
         # ------------------------------------------------------
-        # IMPORTANT:
-        # Remove repository capability when no repository
-        # scope was supplied.
+        # EXPLICIT SCOPE AUTHORITY
+        # ------------------------------------------------------
+        # Explicit resource IDs are authoritative.
         #
-        # This prevents structured intent from accidentally
-        # executing repository retrieval for generic questions.
+        # image_ids=[...] means this request is a media/image
+        # request. A FILE source coming from structured intent must
+        # not remain active unless document_ids were also explicitly
+        # supplied.
         # ------------------------------------------------------
 
+        has_explicit_document_scope = bool(document_ids)
+        has_explicit_image_scope = bool(image_ids)
+        has_explicit_repository_scope = bool(repository_id)
+        has_explicit_drive_scope = bool(drive_file_ids)
+
         # Repository access requires an explicit repository scope.
-        # An intent mentioning "repository" alone must never execute
-        # repository capability for a generic question.
-        if not repository_id:
+        if not has_explicit_repository_scope:
 
             sources = [
                 source
                 for source in sources
                 if source != KnowledgeSource.REPOSITORY
             ]
+
+        # Image scope is authoritative when no document scope was
+        # explicitly supplied. This prevents image questions from
+        # falling through into DocumentChunk/BM25 retrieval.
+        if has_explicit_image_scope and not has_explicit_document_scope:
+
+            sources = [
+                source
+                for source in sources
+                if source != KnowledgeSource.FILE
+            ]
+
+        # Always enable MEDIA for an explicit image scope.
+        if has_explicit_image_scope:
+
+            self._add_source(
+                sources,
+                KnowledgeSource.MEDIA,
+            )
 
         # ------------------------------------------------------
         # Memory
@@ -483,17 +507,54 @@ class KnowledgeRouter:
         # ------------------------------------------------------
         # Automatic document retrieval
         # ------------------------------------------------------
+        #
+        # Default document retrieval is useful for generic
+        # knowledge questions.
+        #
+        # However, when the request contains an explicit
+        # knowledge scope such as:
+        #
+        #   - document_ids
+        #   - image_ids
+        #   - repository_id
+        #   - drive_file_ids
+        #
+        # that explicit scope is authoritative.
+        #
+        # This is especially important for image requests.
+        #
+        # Example:
+        #
+        #     image_ids=[7]
+        #
+        # should execute:
+        #
+        #     MEDIA
+        #
+        # and should NOT automatically execute:
+        #
+        #     FILE
+        #
+        # unless document_ids were explicitly supplied.
+        # ------------------------------------------------------
 
         auto_file_search = context.get(
             "auto_file_search",
             self.default_file_search,
         )
 
+        has_explicit_knowledge_scope = (
+            has_explicit_document_scope
+            or has_explicit_image_scope
+            or has_explicit_repository_scope
+            or has_explicit_drive_scope
+        )
+
         if (
             bool(auto_file_search)
+            and not has_explicit_knowledge_scope
             and self.services.get(KnowledgeSource.FILE) is not None
         ):
-
             self._add_source(
                 sources,
                 KnowledgeSource.FILE,
@@ -990,8 +1051,10 @@ class KnowledgeRouter:
             # and internally creates WebSearchRequest.
             # --------------------------------------------------
             # --------------------------------------------------
-            # Images
+            # Images / Media
             # --------------------------------------------------
+            # Forward the exact uploaded image IDs to the MEDIA
+            # capability so the vision/OCR service can analyze them.
             "image_ids": context.get("image_ids"),
         }
 

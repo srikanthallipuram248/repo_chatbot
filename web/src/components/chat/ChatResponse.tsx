@@ -52,16 +52,53 @@ export default function ChatResponse({
   onOpenVisualization,
   onQuestionClick,
 }: ChatResponseProps) {
+  const isRepositoryMessage =
+    message.messageType === "repository" &&
+    Boolean(message.repository);
+
   /* =========================================================
-     Repository Progress Card
+     Repository Response
+
+     IMPORTANT:
+
+     Repository messages contain TWO parts:
+
+     1. AI-generated repository explanation
+     2. Repository processing / dashboard card
+
+     We render both.
+
+     Dashboard is NOT opened automatically.
+     It opens only from RepositoryAnalysisCard's
+     "View Dashboard" button.
   ========================================================= */
 
-  if (
-    message.messageType === "repository" &&
-    message.repository
-  ) {
+  if (isRepositoryMessage && message.repository) {
     return (
-      <div className="mx-auto w-full max-w-4xl">
+      <div className="mx-auto w-full max-w-5xl space-y-4">
+        {/* =====================================================
+            1. AI GENERATED REPOSITORY ANALYSIS
+        ===================================================== */}
+
+        {message.content?.trim() && (
+          <AIResponseBuilder
+            message={message}
+            onSearchMore={onSearchMore}
+            onLike={onLike}
+            onDislike={onDislike}
+            onOpenVisualization={
+              onOpenVisualization
+            }
+            onQuestionClick={
+              onQuestionClick
+            }
+          />
+        )}
+
+        {/* =====================================================
+            2. REPOSITORY STATUS / DASHBOARD CARD
+        ===================================================== */}
+
         <RepositoryAnalysisCard
           repositoryId={
             message.repository.repositoryId
@@ -96,7 +133,7 @@ export default function ChatResponse({
   }
 
   /* =========================================================
-     AI Response
+     NORMAL AI RESPONSE
   ========================================================= */
 
   return (

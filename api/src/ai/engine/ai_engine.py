@@ -10,6 +10,7 @@ from src.ai.langgraph.graph import ChatGraph
 from src.ai.pricing.token_cost_calculator import TokenCostCalculator
 from src.ai.retrieval.retrieval_service import RetrievalService
 from src.ai.router.knowledge_router import KnowledgeRouter
+from src.ai.tools.document_search_tool import DocumentSearchTool
 from src.core.logging import get_logger
 
 from src.modules.ai_mode.models.ai_usage_model import AIUsage
@@ -161,6 +162,14 @@ class AIEngine:
             db=db,
         )
 
+        # Dynamic repository/document retrieval.
+        #
+        # This is intentionally repository-agnostic. The active
+        # repository_id is supplied at request time and is used as a
+        # retrieval filter. No repository name, filename, question, or
+        # dashboard content is hardcoded here.
+        self.document_search_tool = DocumentSearchTool(db)
+
         self.repository_service = RepositoryService(
             db=db,
         )
@@ -286,23 +295,47 @@ class AIEngine:
             # ==================================================
             # 3. Knowledge Routing
             # ==================================================
+            #
+            # Repository questions are handled directly by the
+            # repository retrieval service when repository_id
+            # is present.
+            #
+            # IMPORTANT:
+            # Repository dashboard data is NOT answer context.
+            # Questions about implementation must use indexed
+            # repository code chunks.
+            #
 
-            route = await self.knowledge_router.route(
-                question=question,
-                intent=intent,
-                user_id=user_id,
-                conversation_id=conversation_id,
-                document_ids=document_ids,
-                image_ids=image_ids,
-                repository_id=repository_id,
-                database_connection_id=database_connection_id,
-                web_search=web_search,
-            )
+            if repository_id:
+                route = await self._route_repository_question(
+                    question=question,
+                    repository_id=repository_id,
+                )
 
-            logger.debug(
-                "Knowledge route completed | keys=%s",
-                list(route.keys()),
-            )
+                logger.info(
+                    "Repository knowledge route selected | "
+                    "repository_id=%s | keys=%s",
+                    repository_id,
+                    list(route.keys()),
+                )
+
+            else:
+                route = await self.knowledge_router.route(
+                    question=question,
+                    intent=intent,
+                    user_id=user_id,
+                    conversation_id=conversation_id,
+                    document_ids=document_ids,
+                    image_ids=image_ids,
+                    repository_id=repository_id,
+                    database_connection_id=database_connection_id,
+                    web_search=web_search,
+                )
+
+                logger.debug(
+                    "Knowledge route completed | keys=%s",
+                    list(route.keys()),
+                )
 
             # ==================================================
             # 4. Collect Unified Knowledge
@@ -337,16 +370,23 @@ class AIEngine:
                 )
 
                 if rewritten_query != question:
-                    retry_route = await self.knowledge_router.route(
-                        question=rewritten_query,
-                        intent=intent,
-                        user_id=user_id,
-                        conversation_id=conversation_id,
-                        document_ids=document_ids,
-                        repository_id=repository_id,
-                        database_connection_id=database_connection_id,
-                        web_search=web_search,
-                    )
+                    if repository_id:
+                        retry_route = await self._route_repository_question(
+                            question=rewritten_query,
+                            repository_id=repository_id,
+                        )
+                    else:
+                        retry_route = await self.knowledge_router.route(
+                            question=rewritten_query,
+                            intent=intent,
+                            user_id=user_id,
+                            conversation_id=conversation_id,
+                            document_ids=document_ids,
+                            image_ids=image_ids,
+                            repository_id=repository_id,
+                            database_connection_id=database_connection_id,
+                            web_search=web_search,
+                        )
 
                     (
                         retry_context,
@@ -630,6 +670,133 @@ class AIEngine:
         }
 
     # ==========================================================
+    # Repository Routing
+    # ==========================================================
+
+    async def _route_repository_question(
+        self,
+        *,
+        question: str,
+        repository_id: str,
+    ) -> dict[str, Any]:
+        """
+        Retrieve actual indexed repository source-code evidence.
+
+        IMPORTANT:
+        Repository dashboard data is presentation/overview data. It must
+        never become the answer context for an implementation question.
+
+        The active repository_id is supplied dynamically by the chat request.
+        DocumentSearchTool then applies that repository_id as a retrieval
+        filter and searches the indexed repository chunks using the normal
+        hybrid-search + reranking pipeline.
+
+        This keeps the route generic for:
+            GitHub
+            GitLab
+            ZIP uploads
+            future repository providers
+
+        provided they are indexed into the same knowledge/retrieval layer.
+        """
+
+        repository_id = str(repository_id or "").strip()
+
+        if not repository_id:
+            return {
+                "repository": {
+                    "context": "",
+                    "sources": [],
+                    "metadata": {
+                        "knowledge_type": "repository",
+                        "repository_used": False,
+                    },
+                }
+            }
+
+        try:
+            result = await self.document_search_tool.execute(
+                query=question,
+                repository_id=repository_id,
+                limit=50,
+                top_k=8,
+            )
+
+        except Exception:
+            logger.exception(
+                "Dynamic repository retrieval failed | repository_id=%s",
+                repository_id,
+            )
+
+            # Do not silently fall back to dashboard data. A repository
+            # source-code question must either receive indexed code evidence
+            # or continue without repository context.
+            return {
+                "repository": {
+                    "context": "",
+                    "sources": [],
+                    "metadata": {
+                        "knowledge_type": "repository",
+                        "repository_used": True,
+                        "repository_id": repository_id,
+                        "repository_evidence_available": False,
+                        "repository_retrieval_error": True,
+                    },
+                }
+            }
+
+        if not isinstance(result, dict):
+            result = {}
+
+        context = self._join_context(
+            result.get("context")
+        )
+
+        sources = result.get("sources") or []
+
+        metadata = result.get("metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
+
+        statistics = result.get("statistics")
+        if isinstance(statistics, dict):
+            metadata["repository_retrieval"] = statistics
+
+        documents = result.get("documents") or []
+
+        metadata.update(
+            {
+                "knowledge_type": "repository",
+                "repository_used": True,
+                "repository_id": repository_id,
+                "repository_evidence_available": bool(
+                    context.strip()
+                ),
+                "repository_result_count": len(documents),
+                "repository_documents_found": bool(
+                    result.get("documents_found")
+                ),
+            }
+        )
+
+        logger.info(
+            "Dynamic repository retrieval completed | "
+            "repository_id=%s | documents=%d | sources=%d | context=%d",
+            repository_id,
+            len(documents),
+            len(sources),
+            len(context),
+        )
+
+        return {
+            "repository": {
+                "context": context,
+                "sources": sources,
+                "metadata": metadata,
+            }
+        }
+
+    # ==========================================================
     # Route Collection
     # ==========================================================
 
@@ -670,6 +837,8 @@ class AIEngine:
             ),
             metadata,
         )
+    
+    
 
     # ==========================================================
     # Route Value Collector
@@ -1866,6 +2035,23 @@ class AIEngine:
                 getattr(intent, "sources", None) or []
             )
         }
+
+        # When a repository is explicitly attached to the chat,
+        # repository retrieval is an explicit knowledge boundary.
+        # Do not depend on intent classification for this decision.
+        if metadata.get("repository_used"):
+            text = (context or "").strip()
+
+            if not text:
+                return True
+
+            if len(text) < 250:
+                return True
+
+            if metadata.get("repository_result_count", 0) == 0:
+                return True
+
+            return False
 
         knowledge_intents = {
             "knowledge",

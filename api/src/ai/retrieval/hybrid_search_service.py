@@ -248,6 +248,25 @@ class HybridSearchService:
             filters
         )
 
+        knowledge_type = self._extract_knowledge_type(filters)
+
+        # ---------------------------------------------------------
+        # MEDIA / IMAGE REQUESTS
+        # ---------------------------------------------------------
+        # Image understanding is handled by the vision pipeline.
+        # Do not send media-only requests through document/repository
+        # hybrid retrieval. This prevents image questions from
+        # producing irrelevant DocumentChunk searches.
+        if knowledge_type == "media":
+            logger.info(
+                "Media-only hybrid search skipped | "
+                "query=%r | document_ids=%s | repository_id=%s",
+                query,
+                document_ids,
+                repository_id,
+            )
+            return []
+
         logger.info(
             "Hybrid search started | "
             "query=%r | "
@@ -310,6 +329,15 @@ class HybridSearchService:
                 for result in vector_results
             ]
 
+            # Defense in depth: Qdrant must never leak another repository.
+            vector_results = [
+                result
+                for result in vector_results
+                if str(result.get("repository_id", "")) == repository_id
+                and str(result.get("source_type", "repository")) == "repository"
+                and bool(result.get("text"))
+            ]
+
         logger.info(
             "Dense candidates=%d | repository=%s",
             len(vector_results),
@@ -370,7 +398,9 @@ class HybridSearchService:
                 repository_documents = [
                     document
                     for document in repository_documents
-                    if document.get("text")
+                    if str(document.get("repository_id", "")) == repository_id
+                    and str(document.get("source_type", "repository")) == "repository"
+                    and bool(document.get("text"))
                 ]
 
                 logger.info(
@@ -391,6 +421,23 @@ class HybridSearchService:
                         or []
                     )
 
+                    # Some BM25 implementations return copied/scored objects.
+                    # Re-apply the repository boundary after BM25.
+                    bm25_results = [
+                        self._normalize_repository_result(
+                            result=result,
+                            repository_id=repository_id,
+                        )
+                        for result in bm25_results
+                    ]
+                    bm25_results = [
+                        result
+                        for result in bm25_results
+                        if str(result.get("repository_id", "")) == repository_id
+                        and str(result.get("source_type", "repository")) == "repository"
+                        and bool(result.get("text"))
+                    ]
+
             except Exception:
 
                 logger.exception(
@@ -409,32 +456,6 @@ class HybridSearchService:
                     limit=candidate_limit,
                 )
             )
-
-            logger.info(
-                "BM25 corpus candidates=%d",
-                len(bm25_documents),
-            )
-
-            if bm25_documents:
-
-                try:
-
-                    bm25_results = (
-                        self.bm25_service.search(
-                            query=query,
-                            documents=bm25_documents,
-                            limit=candidate_limit,
-                        )
-                        or []
-                    )
-
-                except Exception:
-
-                    logger.exception(
-                        "BM25 retrieval failed."
-                    )
-
-                    bm25_results = []
 
             logger.info(
                 "BM25 corpus candidates=%d",
@@ -530,6 +551,15 @@ class HybridSearchService:
             )
             for document in fused
         ]
+
+        if repository_id:
+            results = [
+                document
+                for document in results
+                if str(document.get("repository_id", "")) == repository_id
+                and str(document.get("source_type", "repository")) == "repository"
+                and bool(document.get("text"))
+            ]
 
         # =====================================================
         # 6. Deduplicate
@@ -1133,6 +1163,34 @@ class HybridSearchService:
         ):
 
             return None
+
+    # =========================================================
+    # KNOWLEDGE TYPE
+    # =========================================================
+
+    @staticmethod
+    def _extract_knowledge_type(
+        filters: dict[str, Any] | None,
+    ) -> str | None:
+        """
+        Extract the requested knowledge type.
+
+        Supported values are intentionally generic. The current
+        retrieval layer treats ``media`` as a vision-only scope;
+        document/file retrieval remains handled by hybrid search.
+        """
+
+        if not filters:
+            return None
+
+        value = filters.get("knowledge_type")
+
+        if value is None:
+            return None
+
+        normalized = str(value).strip().lower()
+
+        return normalized or None
 
     # =========================================================
     # REPOSITORY ID

@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 from sqlalchemy.orm import Session
+
 from src.modules.repositories.enums.repository_status import (
     RepositoryStatus,
 )
@@ -24,7 +25,6 @@ from src.modules.repositories.services.source_detector import (
 )
 
 
-
 class RepositoryService:
     """
     Service responsible for repository lifecycle operations.
@@ -33,9 +33,14 @@ class RepositoryService:
     def __init__(
         self,
         db: Session,
-    ):
-        self.repository_repository = RepositoryRepository(db)
+    ) -> None:
+        self.repository_repository = RepositoryRepository(
+            db,
+        )
 
+    # ============================================================
+    # Create
+    # ============================================================
 
     def create_repository(
         self,
@@ -45,10 +50,14 @@ class RepositoryService:
         Create a repository if it does not already exist.
         """
 
-        source_url = str(request.source_url)
+        source_url = str(
+            request.source_url,
+        )
 
-        existing = self.repository_repository.get_by_source_url(
-            source_url,
+        existing = (
+            self.repository_repository.get_by_source_url(
+                source_url,
+            )
         )
 
         if existing is not None:
@@ -63,13 +72,17 @@ class RepositoryService:
                 source_url,
             ),
             status=RepositoryStatus.PENDING.value,
+            progress=0,
+            current_step="Waiting to start",
         )
 
-        repository = self.repository_repository.create(
+        return self.repository_repository.create(
             repository,
         )
 
-        return repository
+    # ============================================================
+    # List
+    # ============================================================
 
     def list_repositories(
         self,
@@ -79,6 +92,10 @@ class RepositoryService:
         """
 
         return self.repository_repository.list()
+
+    # ============================================================
+    # Get Repository
+    # ============================================================
 
     def get_repository(
         self,
@@ -92,12 +109,20 @@ class RepositoryService:
             repository_id,
         )
 
+    # ============================================================
+    # Repository Status
+    # ============================================================
+
     def get_repository_status(
         self,
         repository_id: UUID,
     ) -> RepositoryStatusResponse | None:
         """
         Return the current repository processing status.
+
+        Progress and current_step are read directly from the
+        repository record instead of being calculated from the
+        lifecycle status.
         """
 
         repository = self.repository_repository.get_by_id(
@@ -107,51 +132,33 @@ class RepositoryService:
         if repository is None:
             return None
 
-        progress_map = {
-            RepositoryStatus.PENDING.value: 0,
-            RepositoryStatus.CLONING.value: 20,
-            RepositoryStatus.SCANNING.value: 40,
-            RepositoryStatus.PARSING.value: 60,
-            RepositoryStatus.INDEXING.value: 80,
-            RepositoryStatus.COMPLETED.value: 100,
-            RepositoryStatus.FAILED.value: 100,
-        }
-
-        step_map = {
-            RepositoryStatus.PENDING.value:
-                "Waiting to start",
-
-            RepositoryStatus.CLONING.value:
-                "Cloning repository",
-
-            RepositoryStatus.SCANNING.value:
-                "Scanning repository files",
-
-            RepositoryStatus.PARSING.value:
-                "Parsing source code",
-
-            RepositoryStatus.INDEXING.value:
-                "Generating embeddings and indexing",
-
-            RepositoryStatus.COMPLETED.value:
-                "Repository processing completed",
-
-            RepositoryStatus.FAILED.value:
-                "Repository processing failed",
-        }
+        try:
+            status = RepositoryStatus(
+                repository.status,
+            )
+        except ValueError:
+            status = RepositoryStatus.FAILED
 
         return RepositoryStatusResponse(
             repository_id=repository.id,
-            status=RepositoryStatus(repository.status),
-            progress=progress_map.get(
-                repository.status,
+            status=status,
+            progress=max(
                 0,
+                min(
+                    100,
+                    repository.progress,
+                ),
             ),
-            current_step=step_map.get(
-                repository.status,
-                "",
+            current_step=(
+                repository.current_step
+                or ""
             ),
         )
+
+    # ============================================================
+    # Delete
+    # ============================================================
+
     def delete_repository(
         self,
         repository_id: UUID,
@@ -173,6 +180,10 @@ class RepositoryService:
 
         return True
 
+    # ============================================================
+    # Helpers
+    # ============================================================
+
     @staticmethod
     def _extract_name(
         source_url: str,
@@ -181,13 +192,20 @@ class RepositoryService:
         Extract repository name from a repository URL or local path.
         """
 
-        path = urlparse(source_url).path
+        path = urlparse(
+            source_url,
+        ).path
 
         if path:
-            name = path.rstrip("/").split("/")[-1]
+            name = (
+                path
+                .rstrip("/")
+                .split("/")[-1]
+            )
         else:
             name = (
-                source_url.rstrip("/\\")
+                source_url
+                .rstrip("/\\")
                 .split("/")[-1]
                 .split("\\")[-1]
             )

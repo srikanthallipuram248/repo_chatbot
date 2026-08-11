@@ -118,31 +118,59 @@ class AuthSettings(BaseConfig):
 # ==========================================================
 # AI Settings
 # ==========================================================
-
 class AISettings(BaseConfig):
     """AI Provider configuration."""
 
     DEFAULT_PROVIDER: str = "groq"
 
+    # ------------------------------------------------------
+    # Groq
+    # ------------------------------------------------------
+
     GROQ_API_KEY: str = ""
 
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
-    
+
     GROQ_VISION_MODEL: str = "qwen/qwen3.6-27b"
+
+    # ------------------------------------------------------
+    # OpenAI
+    # ------------------------------------------------------
 
     OPENAI_API_KEY: str = ""
 
     OPENAI_MODEL: str = "gpt-5.5"
 
+    # ------------------------------------------------------
+    # Gemini
+    # ------------------------------------------------------
+
     GEMINI_API_KEY: str = ""
 
     GEMINI_MODEL: str = "gemini-2.5-pro"
 
+    # ------------------------------------------------------
+    # Ollama
+    # ------------------------------------------------------
+
     OLLAMA_BASE_URL: str = "http://localhost:11434"
 
     OLLAMA_MODEL: str = "llama3.1"
+
+    # ------------------------------------------------------
+    # LLM Generation
+    # ------------------------------------------------------
+
+    TEMPERATURE: float = 0.2
+
+    MAX_TOKENS: int = 4096
+
+    LLM_TIMEOUT_SECONDS: int = 120
+
+    LLM_MAX_RETRIES: int = 2
     
     CHUNK_SIZE: int = 1000
+    
     CHUNK_OVERLAP: int = 200
 
     # ======================================================
